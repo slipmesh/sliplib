@@ -30,30 +30,37 @@ impl Minted {
     }
 }
 
-/// Its headers, and its type's where it sets none, leave fewer values than it lacks.
+/// Its headers, and its type's where it sets none, leave fewer values than it lacks. Named by the
+/// entry of the files it is in, if any.
 #[derive(Debug, PartialEq, Eq)]
-pub struct NoHeaderLeft(String);
+pub struct NoHeaderLeft(Option<String>);
 
 impl fmt::Display for NoHeaderLeft {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}: the magic headers it holds leave fewer values than the headers it lacks; they are its own h1..h4 and the ones its type's obfuscation gives it - narrow them where they are written, or write all four",
-            self.0
+        if let Some(entry) = &self.0 {
+            write!(f, "{entry}: ")?;
+        }
+        f.write_str(
+            "the magic headers it holds leave fewer values than the headers it lacks; they are its own h1..h4 and the ones its type's obfuscation gives it - narrow them where they are written, or write all four",
         )
     }
 }
 
 impl std::error::Error for NoHeaderLeft {}
 
-/// The fields it lacked, `None` for none. `entry` names it in a message.
+/// Fills in the fields `held` lacks of those the module recommends ranges for, and returns them,
+/// `None` for none.
+pub fn obfuscation(held: &mut Obfuscation) -> Result<Option<Obfuscation>, NoHeaderLeft> {
+    let fresh = obfuscation_gen::generate(held).ok_or(NoHeaderLeft(None))?;
+    Ok(secrets::fill(held, &fresh))
+}
+
+/// As [`obfuscation`], `entry` naming it in a message.
 fn mint_obfuscation(
-    obfuscation: &mut Obfuscation,
+    held: &mut Obfuscation,
     entry: &str,
 ) -> Result<Option<Obfuscation>, NoHeaderLeft> {
-    let fresh =
-        obfuscation_gen::generate(obfuscation).ok_or_else(|| NoHeaderLeft(entry.to_string()))?;
-    Ok(secrets::fill(obfuscation, &fresh))
+    obfuscation(held).map_err(|_| NoHeaderLeft(Some(entry.to_owned())))
 }
 
 /// A `wireguard` link gets none: it would become an obfuscated one.
@@ -125,9 +132,9 @@ mod tests {
         let refusal = super::create(&unminted(full)).err();
         assert_eq!(
             refusal,
-            Some(NoHeaderLeft(
+            Some(NoHeaderLeft(Some(
                 "mesh.links.a-b.amneziawg.obfuscation".to_owned()
-            ))
+            )))
         );
         let told = refusal.unwrap().to_string();
         assert!(
@@ -159,6 +166,16 @@ mod tests {
             assert!(!lacked.is_empty(), "{link}");
             assert_eq!(generated, lacked, "{link}");
         }
+    }
+
+    // Outside a network's files there is no entry to name: the caller names it.
+    #[test]
+    fn an_obfuscation_with_no_header_left_is_refused_naming_no_entry() {
+        let mut full = Obfuscation {
+            h1: Some("0-4294967295".parse().unwrap()),
+            ..Obfuscation::default()
+        };
+        assert_eq!(super::obfuscation(&mut full), Err(NoHeaderLeft(None)));
     }
 
     #[test]
