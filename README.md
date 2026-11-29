@@ -187,6 +187,10 @@ reaches every component. On top of its methods:
   comes so that a burst is one wake and nothing queues. Another daemon's route to the same
   destination and table stays beside ours when the metrics differ; without a metric of its own a
   route takes the kernel's default, 0 for IPv4 and 1024 for IPv6;
+- with the feature `nft`, Linux only, `nft`: `apply(nft, ruleset)` loads a ruleset through the
+  `nft` binary at the path given, each table it declares replacing the loaded one in one
+  transaction and every other table left as it is, and `all_present(nft, ruleset)` says whether
+  every table it declares is loaded;
 - with the feature `testing`, Linux only, `testing`: for a test that needs a network namespace of
   its own, `own_network_namespace()` moves the test's thread into a new one, and `ip(args)` runs
   `ip` and returns what it prints, panicking where either fails;

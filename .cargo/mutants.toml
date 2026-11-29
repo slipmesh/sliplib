@@ -19,6 +19,9 @@ exclude_re = [
     "replace \\| with \\^ in ipv[46]_in",
     # Tentative and Dadfailed are two bits of their own, so `|` and `^` agree.
     "replace \\| with \\^ in source_address",
+    # Runs the `nft` binary, which needs root; `apply` changes the node's ruleset. `succeeded`,
+    # `transaction` and `all_listed` hold what they decide.
+    "nft.rs:.*replace (apply|all_present) ",
     # A cut wholly below a network leaves it whole: starting the run of cuts earlier costs time
     # alone.
     "replace < with == in subtract",
