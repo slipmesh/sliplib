@@ -32,3 +32,5 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# netlink-packet-amneziawg is ours and comes from a release tag, not crates.io.
+allow-org = { github = ["slipmesh"] }

@@ -1,0 +1,26 @@
+[package]
+name = "sliplib-awg"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "AmneziaWG interfaces converged through the kernel module's generic netlink family, and the routes of their tracked peers kept by handshake"
+
+# The module speaks netlink, which Linux alone has; elsewhere the crate builds nothing.
+[target.'cfg(target_os = "linux")'.dependencies]
+futures.workspace = true
+genetlink.workspace = true
+netlink-packet-amneziawg.workspace = true
+netlink-packet-core.workspace = true
+netlink-packet-generic.workspace = true
+sliplib-config.workspace = true
+sliplib-net = { workspace = true, features = ["dns", "netlink"] }
+sliplib-secrets.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

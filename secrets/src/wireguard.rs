@@ -12,7 +12,8 @@ use zeroize::ZeroizeOnDrop;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeyError {
-    Base64(base64::DecodeError),
+    /// Not base64. The decoder's error is not kept: it names a character of the key and where.
+    Base64,
     /// The bytes decoded, not 32.
     Length(usize),
 }
@@ -20,24 +21,17 @@ pub enum KeyError {
 impl fmt::Display for KeyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Base64(_) => f.write_str("key is not valid base64"),
+            Self::Base64 => f.write_str("key is not valid base64"),
             Self::Length(n) => write!(f, "key is {n} bytes, not 32"),
         }
     }
 }
 
-impl std::error::Error for KeyError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Base64(e) => Some(e),
-            Self::Length(_) => None,
-        }
-    }
-}
+impl std::error::Error for KeyError {}
 
 /// Surrounding whitespace is ignored: a key from a file ends in a newline.
 pub fn decode_key(b64: &str) -> Result<[u8; 32], KeyError> {
-    let bytes = STANDARD.decode(b64.trim()).map_err(KeyError::Base64)?;
+    let bytes = STANDARD.decode(b64.trim()).map_err(|_| KeyError::Base64)?;
     let len = bytes.len();
     bytes.try_into().map_err(|_| KeyError::Length(len))
 }
@@ -127,10 +121,8 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_base64_error_as_the_source() {
-        use std::error::Error as _;
-        assert!(decode_key("not base64!").unwrap_err().source().is_some());
-        assert!(decode_key("AAAA").unwrap_err().source().is_none());
+    fn a_key_that_is_not_base64_is_refused_without_a_character_of_it() {
+        assert_eq!(decode_key("not base64!"), Err(KeyError::Base64));
     }
 
     /// RFC 7748, section 6.1: Alice's key pair.

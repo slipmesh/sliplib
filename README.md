@@ -14,6 +14,7 @@ the command-line tool for `slipmesh.yaml` itself.
 | [`sliplib-config`](config) | `slipmesh.yaml`, its schema and its loader, and what every platform's daemons share of their configs, with its checks |
 | [`sliplib-mesh`](mesh) | A node's `awg` and `router` configs, computed from `slipmesh.yaml` |
 | [`sliplib-kube`](kube) | The start every agent in a Kubernetes cluster shares, and a watch of one object |
+| [`sliplib-awg`](awg) | AmneziaWG interfaces converged through the kernel module, and the routes of their tracked peers kept by handshake |
 
 The crates and the tool are one workspace with one version and one tag. A change to one crate moves
 the tag for all of them; for a consumer of another crate that update changes nothing.
@@ -415,6 +416,20 @@ The binary picks TLS and the Kubernetes version: it depends on `kube` with its T
 crypto provider, `ring` or `aws-lc-rs`, or with kube's defaults, and on `k8s-openapi` with one
 version feature, which this crate leaves alone. rustls without a provider panics at runtime. The
 `testing` feature gives `testing::FakeApi`, a Kubernetes API stand-in for an agent's tests.
+
+### `sliplib-awg`
+
+Linux only. AmneziaWG interfaces through the `amneziawg` kernel module, of AmneziaWG 3.0 or later:
+
+- `genl::AwgClient::connect()` opens the module's netlink socket;
+- `interface::ensure_interface(rt, awg, entry)` brings the interface of one
+  `sliplib_config::awg::InterfaceEntry` up to date, its peers included, `rt` being a
+  `sliplib_net::route::RtClient`;
+- `handshake::run(rt, awg, tracked, protocol, verdict)` runs forever, keeping a kernel route for
+  each `allowed_ips` entry of a tracked peer while its handshake is fresh, and sends the connected
+  peers to `verdict`. Its routes carry the protocol number `protocol`, and it takes every route of
+  that number on a tracked interface as its own: each caller needs a number of its own.
+  `handshake::dump_peers` reads each peer's last handshake and byte counters.
 
 ### `sliplib-secrets`
 
