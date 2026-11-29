@@ -19,6 +19,13 @@ exclude_re = [
     "replace \\| with \\^ in ipv[46]_in",
     # Tentative and Dadfailed are two bits of their own, so `|` and `^` agree.
     "replace \\| with \\^ in source_address",
+    # The amneziawg module's netlink, which no CI runner loads: a node alone exercises these. The
+    # attributes, the dump, the peer diff and the route plan they act on are tested.
+    "awg/src/genl.rs:.*AwgClient::",
+    "awg/src/interface.rs:.*(current_peers|sync_peers|set_identity|ensure_interface)",
+    "awg/src/handshake.rs:.*(dump_peers|reconcile_pass| in run$)",
+    # The system clock; every reader takes the time as an argument.
+    "awg/src/handshake.rs:.*replace now_unix ",
     # Runs the `nft` binary, which needs root; `apply` changes the node's ruleset. `succeeded`,
     # `transaction` and `all_listed` hold what they decide.
     "nft.rs:.*replace (apply|all_present) ",

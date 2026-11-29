@@ -14,6 +14,7 @@ the command-line tool for `slipmesh.yaml` itself.
 | [`sliplib-config`](config) | `slipmesh.yaml`, its schema and its loader, and what every platform's daemons share of their configs, with its checks |
 | [`sliplib-mesh`](mesh) | A node's `awg` and `router` configs, computed from `slipmesh.yaml` |
 | [`sliplib-kube`](kube) | The start every agent in a Kubernetes cluster shares, and a watch of one object |
+| [`sliplib-awg`](awg) | AmneziaWG interfaces converged through the kernel module, and the routes of their tracked peers kept by handshake |
 
 The crates and the tool are one workspace with one version and one tag. A change to one crate moves
 the tag for all of them; for a consumer of another crate that update changes nothing.
@@ -413,6 +414,27 @@ The binary picks TLS and the Kubernetes version: it depends on `kube` with its T
 crypto provider, `ring` or `aws-lc-rs`, or with kube's defaults, and on `k8s-openapi` with one
 version feature, which this crate leaves alone. rustls without a provider panics at runtime. The
 `testing` feature gives `testing::FakeApi`, a Kubernetes API stand-in for an agent's tests.
+
+### `sliplib-awg`
+
+Linux only. AmneziaWG interfaces through the `amneziawg` kernel module's own generic netlink
+family, version 3, which the module of AmneziaWG 3.0 or later speaks:
+
+- `genl::AwgClient`: the module's `GetDevice` and `SetDevice`. A `SetDevice` that an older module
+  refuses is sent again without AmneziaWG 3.1's two switches, `random_trailers` and
+  `disable_cookies`;
+- `interface::ensure_interface(rt, awg, entry)` brings one `sliplib_config::awg::InterfaceEntry`
+  up to date: the link, its addresses and MTU, its key, port and obfuscation, and a peer diff
+  against what the module holds, so an unchanged peer keeps its session. An entry the module would
+  refuse is refused before anything of it is touched. Every obfuscation value is sent, the
+  module's own default for one unset, since an omitted one keeps what the interface held;
+- `handshake::run(rt, awg, tracked, protocol, verdict)` keeps, once a second, a kernel route for
+  each `allowed_ips` entry of a tracked peer while its last handshake is under 180 seconds old,
+  tagged `protocol`, and publishes which peers are connected. It starts from the routes the kernel
+  already holds with that tag, so a restart leaves nothing behind; `handshake::dump_peers` reads
+  each peer's last handshake and byte counters.
+
+The links, addresses and routes go through `sliplib_net::route::RtClient`.
 
 ### `sliplib-secrets`
 
