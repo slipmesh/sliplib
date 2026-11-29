@@ -191,6 +191,9 @@ reaches every component. On top of its methods:
   `nft` binary at the path given, each table it declares replacing the loaded one in one
   transaction and every other table left as it is, and `all_present(nft, ruleset)` says whether
   every table it declares is loaded;
+- with the feature `testing`, Linux only, `testing`: for a test that needs a network namespace of
+  its own, `own_network_namespace()` moves the test's thread into a new one, and `ip(args)` runs
+  `ip` and returns what it prints, panicking where either fails;
 - `mtu::MIN_IPV6_MTU`, 1280, the least MTU of a link that carries IPv6, and
   `mtu::MESH_MTU_ANNOTATION`, the annotation of a node's `Node` object that carries the mesh MTU.
 
