@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.29.0] - 2026-11-29
+
+### Breaking changes 💥
+
+- Carry the interface prefix of the links in the awg config (#123)
+
+### Documentation 📚
+
+- Convert a file with pools, leaving them and their route class to the roadwarriors operator (#122)
+
 ## [0.28.2] - 2026-11-28
 
 ### Build system 🛠️
