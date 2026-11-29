@@ -14,9 +14,10 @@ use tokio::process::Command;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("failed to run {}", nft.display())]
+    #[error("failed to run or wait for {} {args}", nft.display())]
     Spawn {
         nft: PathBuf,
+        args: &'static str,
         #[source]
         source: std::io::Error,
     },
@@ -34,11 +35,15 @@ pub enum Error {
     },
 }
 
+const APPLY: &str = "-f -";
+const LIST: &str = "list tables";
+
 /// Loads `ruleset`, each table it declares replacing the one loaded before, in one transaction:
 /// the old tables go only if the whole ruleset loads.
 pub async fn apply(nft: &Path, ruleset: &str) -> Result<(), Error> {
     let spawn = |source| Error::Spawn {
         nft: nft.to_owned(),
+        args: APPLY,
         source,
     };
     let write = |source| Error::Write {
@@ -46,31 +51,39 @@ pub async fn apply(nft: &Path, ruleset: &str) -> Result<(), Error> {
         source,
     };
     let mut child = Command::new(nft)
-        .args(["-f", "-"])
+        .args(APPLY.split(' '))
         .stdin(Stdio::piped())
         .spawn()
         .map_err(spawn)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(transaction(ruleset).as_bytes())
-            .await
-            .map_err(write)?;
-    }
+    let Some(mut stdin) = child.stdin.take() else {
+        return Err(write(std::io::Error::other("nft has no standard input")));
+    };
+    stdin
+        .write_all(transaction(ruleset).as_bytes())
+        .await
+        .map_err(write)?;
+    // nft reads to the end of its input, so it exits only once the pipe is closed.
+    drop(stdin);
     let status = child.wait().await.map_err(spawn)?;
-    succeeded(nft, "-f -", status)
+    succeeded(nft, APPLY, status)
 }
 
-/// Whether every table `ruleset` declares is loaded.
+/// Whether every table `ruleset` declares is loaded. A ruleset that declares none runs nothing.
 pub async fn all_present(nft: &Path, ruleset: &str) -> Result<bool, Error> {
+    if declared_tables(ruleset).is_empty() {
+        return Ok(true);
+    }
     let output = Command::new(nft)
-        .args(["list", "tables"])
+        .args(LIST.split(' '))
+        .stderr(Stdio::inherit())
         .output()
         .await
         .map_err(|source| Error::Spawn {
             nft: nft.to_owned(),
+            args: LIST,
             source,
         })?;
-    succeeded(nft, "list tables", output.status)?;
+    succeeded(nft, LIST, output.status)?;
     Ok(all_listed(
         ruleset,
         &String::from_utf8_lossy(&output.stdout),
