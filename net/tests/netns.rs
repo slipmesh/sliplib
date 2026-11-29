@@ -247,3 +247,75 @@ async fn a_route_of_either_family_wakes_whoever_follows_the_changes() {
         );
     }
 }
+
+#[tokio::test]
+#[ignore = "needs its own network namespace"]
+async fn a_link_is_created_once_listed_by_its_kind_set_up_and_deleted() {
+    own_network_namespace();
+    ip("link add other0 type dummy");
+    let rt = RtClient::connect().unwrap();
+    assert_eq!(rt.link_index("mesh0").await.unwrap(), None);
+    // Sixteen bytes leave no room in IFNAMSIZ for the NUL: the kernel refuses the request, which
+    // is not a link missing.
+    assert!(rt.link_index("sixteen-bytes-16").await.is_err());
+
+    let (index, created) = rt.ensure_link("mesh0", "dummy").await.unwrap();
+    assert!(created);
+    assert_eq!(index, self::index("mesh0"));
+    assert_eq!(
+        rt.ensure_link("mesh0", "dummy").await.unwrap(),
+        (index, false)
+    );
+    assert_eq!(rt.link_index("mesh0").await.unwrap(), Some(index));
+
+    let mut dummies = rt.list_links_by_kind("dummy").await.unwrap();
+    dummies.sort();
+    assert_eq!(
+        dummies,
+        [
+            ("mesh0".to_owned(), index),
+            ("other0".to_owned(), self::index("other0"))
+        ]
+    );
+    let all = rt.list_links().await.unwrap();
+    assert!(all.contains(&("mesh0".to_owned(), index)), "{all:?}");
+    assert!(all.iter().any(|(name, _)| name == "lo"), "{all:?}");
+
+    rt.set_mtu(index, 1400).await.unwrap();
+    rt.set_up(index).await.unwrap();
+    let shown = ip("-o link show mesh0");
+    assert!(
+        shown.contains("mtu 1400") && shown.contains(",UP"),
+        "{shown}"
+    );
+
+    rt.delete_link(index).await.unwrap();
+    assert_eq!(rt.link_index("mesh0").await.unwrap(), None);
+}
+
+#[tokio::test]
+#[ignore = "needs its own network namespace"]
+async fn a_links_addresses_become_exactly_those_given_of_either_family() {
+    own_network_namespace();
+    ip("link add mesh0 type dummy");
+    ip("addr add 198.51.100.9/32 dev mesh0");
+    let mesh0 = index("mesh0");
+    let rt = RtClient::connect().unwrap();
+    let shown = || ip("-o addr show dev mesh0");
+
+    let both = [net("198.51.100.1/32"), net("fe80::1/64")];
+    rt.ensure_addresses(mesh0, &both).await.unwrap();
+    let held = shown();
+    assert!(
+        held.contains("198.51.100.1/32") && held.contains("fe80::1/64"),
+        "{held}"
+    );
+    assert!(!held.contains("198.51.100.9"), "{held}");
+
+    rt.ensure_addresses(mesh0, &both[..1]).await.unwrap();
+    let held = shown();
+    assert!(
+        held.contains("198.51.100.1/32") && !held.contains("fe80::1"),
+        "{held}"
+    );
+}

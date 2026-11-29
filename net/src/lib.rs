@@ -1,8 +1,13 @@
 //! CIDR on [`ipnet`]'s types, re-exported so one version reaches every component, the mesh MTU's
-//! floor and annotation, and on Linux, with the `netlink` feature, routes by protocol tag, with the
-//! `nft` feature, nftables rulesets applied through `nft`, and with the `testing` feature, the
-//! helpers of the tests that need a network namespace of their own.
+//! floor and annotation, and on Linux, with the `netlink` feature, routes by protocol tag, links and
+//! their addresses, with the `dns` feature, name lookups with a timeout, with the `nft` feature,
+//! nftables rulesets applied through `nft`, and with the `testing` feature, the helpers of the
+//! tests that need a network namespace of their own.
 
+#[cfg(all(feature = "dns", target_os = "linux"))]
+pub mod dns;
+#[cfg(all(feature = "netlink", target_os = "linux"))]
+mod link;
 pub mod mtu;
 #[cfg(all(feature = "nft", target_os = "linux"))]
 pub mod nft;

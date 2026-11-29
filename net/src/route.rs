@@ -1,5 +1,5 @@
 //! Kernel routes told apart by their protocol tag, of either family, through rtnetlink, and the
-//! uplink a family's default route leaves through.
+//! uplink a family's default route leaves through. The same client manages links and addresses.
 
 use crate::{Family, IpNet};
 use futures::{Stream, StreamExt, TryStreamExt};
@@ -64,6 +64,8 @@ pub enum Error {
         route: String,
         reason: String,
     },
+    #[error("link {0:?} is gone right after it was created")]
+    LinkGone(String),
     #[error("failed to {action}")]
     Request {
         action: String,
@@ -72,7 +74,7 @@ pub enum Error {
     },
 }
 
-fn request(action: impl FnOnce() -> String) -> impl FnOnce(rtnetlink::Error) -> Error {
+pub(crate) fn request(action: impl FnOnce() -> String) -> impl FnOnce(rtnetlink::Error) -> Error {
     move |source| Error::Request {
         action: action(),
         source,
@@ -81,11 +83,11 @@ fn request(action: impl FnOnce() -> String) -> impl FnOnce(rtnetlink::Error) -> 
 
 #[derive(Clone)]
 pub struct RtClient {
-    handle: Handle,
+    pub(crate) handle: Handle,
     /// A shared netlink socket under concurrent requests can answer `EBUSY`, even across unrelated
     /// requests; one request at a time needs no retry budget. Not reentrant: a locked method calls
     /// only unlocked helpers.
-    lock: Arc<Mutex<()>>,
+    pub(crate) lock: Arc<Mutex<()>>,
 }
 
 impl RtClient {
@@ -152,7 +154,6 @@ impl RtClient {
     /// leave from, in the kernel's order. A dual-stack node's two need not share a link.
     pub async fn uplink(&self, family: Family) -> Result<Option<(String, Vec<IpAddr>)>, Error> {
         use rtnetlink::packet_route::AddressFamily;
-        use rtnetlink::packet_route::link::{LinkAttribute, LinkMessage};
 
         let _guard = self.lock.lock().await;
         let Some(oif) = self
@@ -162,23 +163,12 @@ impl RtClient {
         else {
             return Ok(None);
         };
-        let links: Vec<LinkMessage> = self
-            .handle
-            .link()
-            .get()
-            .execute()
-            .try_collect()
-            .await
-            .map_err(request(|| "list the links".to_owned()))?;
         // Listed, not looked up by index: a link gone since the route was read is no uplink.
-        let Some(name) = links
+        let Some(name) = self
+            .links_unlocked()
+            .await?
             .into_iter()
-            .filter(|link| link.header.index == oif)
-            .flat_map(|link| link.attributes)
-            .find_map(|attribute| match attribute {
-                LinkAttribute::IfName(name) => Some(name),
-                _ => None,
-            })
+            .find_map(|(name, index, _)| (index == oif).then_some(name))
         else {
             return Ok(None);
         };

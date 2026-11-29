@@ -6,12 +6,14 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "CIDR parsing and arithmetic for the slipmesh components, on ipnet's types, the mesh MTU's floor and annotation, routes by protocol tag, and nftables rulesets applied through nft"
+description = "CIDR parsing and arithmetic for the slipmesh components, on ipnet's types, the mesh MTU's floor and annotation, routes, links and addresses by rtnetlink, name lookups with a timeout, and nftables rulesets applied through nft"
 
 [features]
 # Linux alone has netlink, and the tools that read slipmesh.yaml build anywhere: elsewhere the
 # feature builds nothing.
 netlink = ["dep:futures", "dep:rtnetlink", "dep:thiserror", "dep:tokio"]
+# Name lookups with a timeout, through tokio, which only Linux builds take as a dependency.
+dns = ["dep:thiserror", "dep:tokio", "tokio/net", "tokio/time"]
 # Applying a ruleset runs the `nft` binary, which only Linux has.
 nft = ["dep:thiserror", "dep:tokio", "tokio/io-util", "tokio/process"]
 # The helpers of the tests that need a network namespace of their own, for every component's.
