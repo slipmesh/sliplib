@@ -1,7 +1,6 @@
 //! Applies one `InterfaceEntry` to the kernel: link/addresses/identity, then a point-wise peer
-//! diff against whatever's actually configured (read back from the kernel, not assumed empty -
-//! this process gets fully restarted on every config change, so there is no in-memory "previous"
-//! to carry over between runs). A mesh link's one peer and a pool's many take the same diff.
+//! diff against what the kernel holds, read back every time rather than remembered: a caller that
+//! restarts keeps no previous state. A mesh link's one peer and a pool's many take the same diff.
 
 use crate::Error;
 use crate::genl::{AwgClient, push_obfuscation_attrs, wire};
@@ -22,7 +21,7 @@ use std::net::{IpAddr, SocketAddr};
 /// Whether this peer is handshake-tracked (see `handshake.rs`) is a separate question, answered by
 /// the *config* entry's `allowed_ips: Option<_>` being `Some` - not encoded here.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Peer {
+pub(crate) struct Peer {
     pub public_key: String,
     pub allowed_ips: Vec<IpNet>,
     pub endpoint: Option<String>,
@@ -64,6 +63,11 @@ enum Unusable {
         endpoint: String,
         cause: std::net::AddrParseError,
     },
+}
+
+/// What the kernel holds of the peer `public_key`, if it holds it.
+fn held<'a>(previous: &'a [Peer], public_key: &str) -> Option<&'a Peer> {
+    previous.iter().find(|peer| peer.public_key == public_key)
 }
 
 async fn resolve_peer(
@@ -116,7 +120,7 @@ fn allowed_ip(net: IpNet) -> AmneziaWireguardAllowedIp {
 
 /// Reads back the peer set actually configured on the kernel interface. Always called, never
 /// assumed empty - see this module's doc comment for why (no in-memory state survives a restart).
-pub async fn current_peers(awg: &mut AwgClient, iface: &str) -> Result<Vec<Peer>, Error> {
+pub(crate) async fn current_peers(awg: &mut AwgClient, iface: &str) -> Result<Vec<Peer>, Error> {
     Ok(dumped_peers(&awg.get_device(iface).await?))
 }
 
@@ -235,10 +239,13 @@ async fn sync_peers(
         return Ok(());
     }
 
-    awg.set_device(vec![
-        AmneziaWireguardAttribute::IfName(iface.to_string()),
-        AmneziaWireguardAttribute::Peers(wg_peers),
-    ])
+    awg.set_device(
+        "SetDevice (peers)",
+        vec![
+            AmneziaWireguardAttribute::IfName(iface.to_string()),
+            AmneziaWireguardAttribute::Peers(wg_peers),
+        ],
+    )
     .await
 }
 
@@ -283,7 +290,7 @@ async fn set_identity(
     awg: &mut AwgClient,
     identity: Vec<AmneziaWireguardAttribute>,
 ) -> Result<(), Error> {
-    awg.set_device(identity).await
+    awg.set_device("SetDevice (identity)", identity).await
 }
 
 /// Brings one interface fully up to date: link, addresses, identity, and peer set. An interface
@@ -314,16 +321,13 @@ pub async fn ensure_interface(
     let previous = current_peers(awg, &iface.name).await?;
     let mut desired = Vec::with_capacity(iface.peers.len());
     for peer in &iface.peers {
-        // One peer's transient DNS failure must not block every other peer on this interface -
-        // the same guarantee `sync_peers` itself documents for its own per-peer apply loop, which
-        // a bare `?` here used to defeat before `sync_peers` was ever reached. Falling back to
-        // this peer's already-live state (if any) rather than dropping it from `desired` matters:
-        // dropping it would make `diff_peers` see a "removed" peer and tear down its live session
-        // over what might be a one-off resolver hiccup, not an actual config change.
+        // One peer's failed lookup must not hold up the others. It keeps its live state rather
+        // than leaving `desired`: `diff_peers` would read it as removed and end its session over
+        // what may be a passing resolver failure.
         let keepalive = keepalive_to_send(iface, peer);
         match resolve_peer(peer, keepalive).await {
             Ok(resolved) => desired.push(resolved),
-            Err(e) => match previous.iter().find(|p| p.public_key == peer.public_key) {
+            Err(e) => match held(&previous, &peer.public_key) {
                 Some(existing) => {
                     tracing::warn!(
                         interface = %iface.name,
@@ -575,6 +579,16 @@ mod tests {
     }
 
     #[test]
+    fn a_peer_the_kernel_holds_is_found_by_its_public_key_and_none_other() {
+        let held_peers = [
+            peer("k1", &["203.0.113.1/32"], None),
+            peer("k2", &["203.0.113.2/32"], None),
+        ];
+        assert_eq!(held(&held_peers, "k2"), Some(&held_peers[1]));
+        assert_eq!(held(&held_peers, "k3"), None);
+    }
+
+    #[test]
     fn a_peer_kept_through_a_failed_lookup_gets_the_keepalive_called_for() {
         let held = Peer {
             persistent_keepalive: BARE_25,
@@ -635,8 +649,11 @@ mod tests {
             .collect::<Vec<_>>()
             .join(": ");
             assert!(shown.starts_with(refused), "{shown}");
-            // The logged chain would otherwise show a character of the configured text and where.
+            // A key's decoder names a character of the configured text and where: neither the
+            // logged chain nor `Debug` may carry it.
             assert!(!shown.contains("offset"), "{shown}");
+            let debugged = format!("{refusal:?}");
+            assert!(!debugged.contains("offset"), "{debugged}");
         }
     }
 

@@ -51,7 +51,7 @@ pub struct PeerStats {
 }
 
 /// public_key (base64) -> that peer's stats.
-pub fn merge_peer_attrs(attrs: &[AmneziaWireguardAttribute]) -> HashMap<String, PeerStats> {
+pub(crate) fn merge_peer_attrs(attrs: &[AmneziaWireguardAttribute]) -> HashMap<String, PeerStats> {
     crate::dump::peers(attrs)
         .into_iter()
         .map(|(public_key, dumped)| (public_key, dumped.stats))
@@ -153,6 +153,15 @@ fn route(index: u32, cidr: IpNet, protocol: u8) -> Route {
     }
 }
 
+/// The destinations of `routes` that leave through link `index`.
+fn installed_on(routes: &[Route], index: u32) -> HashSet<IpNet> {
+    routes
+        .iter()
+        .filter(|route| route.oif == Some(index))
+        .map(|route| route.destination)
+        .collect()
+}
+
 /// Seconds after its last handshake that a tracked peer's routes go.
 const STALE_SECS: u64 = 180;
 
@@ -199,9 +208,8 @@ fn route_plan(
 /// Runs forever, at 1Hz. The first pass runs as part of the loop's first iteration - `tokio::time
 /// ::interval`'s first `tick()` completes immediately, not after a full period - so route state is
 /// actualized right away, not up to a second after startup. Seeds `installed` from the kernel's own
-/// `protocol`-tagged routes before that first pass, so a route left behind by a previous
-/// instance of this process is recognized as ours from the very first reconciliation, not just
-/// eventually.
+/// `protocol`-tagged routes before that first pass, so a route left behind by an earlier run is
+/// recognized as ours from the very first reconciliation.
 ///
 /// Publishes a `ReconcileSnapshot` after every pass. A `watch` send never awaits and never blocks
 /// on a reader, so nothing a reader does can hold up reconciliation; a receiver that has gone away
@@ -218,13 +226,7 @@ pub async fn run(
     for iface in &tracked {
         match rt.routes(MAIN_TABLE, protocol).await {
             Ok(routes) => {
-                let on_iface = routes
-                    .into_iter()
-                    .filter(|route| route.oif == Some(iface.index));
-                installed.insert(
-                    iface.index,
-                    on_iface.map(|route| route.destination).collect(),
-                );
+                installed.insert(iface.index, installed_on(&routes, iface.index));
             }
             Err(e) => {
                 tracing::warn!(iface = iface.name, error = %e, "failed to read existing routes at startup - starting with an empty set for this interface");
@@ -322,6 +324,23 @@ mod tests {
 
     fn installed(index: u32, cidrs: &[&str]) -> HashMap<u32, HashSet<IpNet>> {
         HashMap::from([(index, cidrs.iter().map(|c| c.parse().unwrap()).collect())])
+    }
+
+    #[test]
+    fn a_link_starts_with_the_routes_that_leave_through_it_and_no_other() {
+        let on = |destination: &str, oif| Route {
+            oif: Some(oif),
+            ..route(0, destination.parse().unwrap(), 200)
+        };
+        let routes = [
+            on("203.0.113.1/32", 4),
+            on("203.0.113.2/32", 5),
+            on("203.0.113.3/32", 4),
+        ];
+        assert_eq!(
+            installed_on(&routes, 4),
+            HashSet::from(["203.0.113.1/32", "203.0.113.3/32"].map(|c| c.parse().unwrap()))
+        );
     }
 
     #[test]

@@ -13,34 +13,33 @@ use sliplib_secrets::wireguard::KeyError;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("failed to open a generic netlink socket")]
+    #[error("failed to open a generic netlink socket: {0}")]
     Connect(#[source] std::io::Error),
-    #[error("{command}: the request failed")]
+    #[error("{command}: the request failed: {source}")]
     Request {
-        command: &'static str,
+        command: String,
         #[source]
         source: genetlink::GenetlinkError,
     },
-    #[error("{command}: the reply did not decode")]
+    #[error("{command}: the reply did not decode: {source}")]
     Reply {
-        command: &'static str,
+        command: String,
         #[source]
         source: netlink_packet_core::DecodeError,
     },
-    #[error("{command}: the module refused it")]
+    #[error("{command}: the module refused it: {source}")]
     Refused {
-        command: &'static str,
+        command: String,
         #[source]
         source: std::io::Error,
     },
-    /// The reason alone, not the decoder's error: that one names a character of the key and where.
     #[error("interface {interface}: invalid {key}: {reason}")]
     Key {
         interface: String,
         key: &'static str,
         reason: KeyError,
     },
-    #[error("interface {interface}")]
+    #[error("interface {interface}: {source}")]
     Obfuscation {
         interface: String,
         #[source]

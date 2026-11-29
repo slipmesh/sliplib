@@ -16,21 +16,12 @@ use sliplib_secrets::wireguard::{KeyError, decode_key};
 
 /// Appends every device-level obfuscation attribute AmneziaWG's `SetDevice` accepts.
 ///
-/// `jc`/`jmin`/`jmax`/`s1`..`s4`/`h1`..`h4` are always sent, substituting each field's own real
-/// kernel-module default (per `device.c`'s `wg_init`, which `memset`s the whole device to zero
-/// and then only overrides `h1..h4` - see `obfuscation::DEFAULT_MAGIC_HEADERS`) for an unset
-/// field, rather than omitting the attribute entirely. This is deliberate, not just
-/// thorough: AmneziaWG's `SetDevice` treats an *omitted* attribute as "leave whatever's already
-/// there alone" (`netlink.c`: `info->attrs[WGDEVICE_A_H1] ? nla_get_u64(...) : wg->init_header`),
-/// not "reset to default" - so on a link previously configured *with* obfuscation,
-/// omitting these attributes on a later run that now wants none would silently leave the kernel
-/// serving the old junk-packet/magic-header config forever, even though the rendered config now
-/// says otherwise: a peer speaking stock WireGuard cannot complete a handshake against a link
-/// whose obfuscation was cleared in config this way, because the kernel-side state never
-/// actually cleared. Always sending an explicit value - the real
-/// kernel-module default when unset - is correct on *both* a brand-new device (identical to what
-/// it would already be) and a previously-obfuscated one (actually clears it), so there's no need
-/// to distinguish the two cases here.
+/// `jc`/`jmin`/`jmax`/`s1`..`s4`/`h1`..`h4` are always sent, an unset one as the module's own
+/// default: zero, and for `h1`..`h4` the WireGuard message types (`DEFAULT_MAGIC_HEADERS`). The
+/// module's `SetDevice` keeps what it holds for an omitted attribute rather than resetting it, so
+/// obfuscation taken off a link in the config would otherwise stay on in the kernel, and a peer
+/// speaking stock WireGuard would never complete a handshake. An explicit value is right both on
+/// a new device and on one obfuscated before.
 ///
 /// `i1`..`i5` and `header_protection_key` stay omit-if-unset. The module has no way to take a key
 /// off an interface, and whether an empty decoy spec clears a decoy is not known, so an unset one
@@ -155,11 +146,11 @@ impl AwgClient {
     }
 
     /// What the module holds of the interface `ifname`, its peers among it.
-    pub async fn get_device(
+    pub(crate) async fn get_device(
         &mut self,
         ifname: &str,
     ) -> Result<Vec<AmneziaWireguardAttribute>, Error> {
-        const COMMAND: &str = "GetDevice";
+        let command = || format!("GetDevice({ifname})");
         let msg = AmneziaWireguardMessage {
             cmd: AmneziaWireguardCmd::GetDevice,
             attributes: vec![AmneziaWireguardAttribute::IfName(ifname.to_string())],
@@ -173,21 +164,21 @@ impl AwgClient {
             .request(nlmsg)
             .await
             .map_err(|source| Error::Request {
-                command: COMMAND,
+                command: command(),
                 source,
             })?;
 
         let mut attrs = Vec::new();
         while let Some(result) = res.next().await {
             let rx_packet = result.map_err(|source| Error::Reply {
-                command: COMMAND,
+                command: command(),
                 source,
             })?;
             match rx_packet.payload {
                 NetlinkPayload::InnerMessage(genlmsg) => attrs.extend(genlmsg.payload.attributes),
                 NetlinkPayload::Error(e) => {
                     return Err(Error::Refused {
-                        command: COMMAND,
+                        command: command(),
                         source: e.to_io(),
                     });
                 }
@@ -197,21 +188,23 @@ impl AwgClient {
         Ok(attrs)
     }
 
-    /// Sets `attributes` on the interface their `IfName` names.
-    pub async fn set_device(
+    /// Sets `attributes` on the interface their `IfName` names; `command` names the call in its
+    /// errors.
+    pub(crate) async fn set_device(
         &mut self,
+        command: &str,
         attributes: Vec<AmneziaWireguardAttribute>,
     ) -> Result<(), Error> {
-        match self.set_device_once(attributes.clone()).await {
+        match self.set_device_once(command, attributes.clone()).await {
             Ok(()) => Ok(()),
             Err(e) => match without_31_attributes(&attributes) {
                 Some(older) => {
                     tracing::warn!(
                         error = %e,
-                        "SetDevice refused; retrying without AmneziaWG 3.1's device switches, \
+                        "{command} refused; retrying without AmneziaWG 3.1's device switches, \
                          which a module older than 3.1 rejects outright"
                     );
-                    self.set_device_once(older).await
+                    self.set_device_once(command, older).await
                 }
                 None => Err(e),
             },
@@ -220,9 +213,9 @@ impl AwgClient {
 
     async fn set_device_once(
         &mut self,
+        command: &str,
         attributes: Vec<AmneziaWireguardAttribute>,
     ) -> Result<(), Error> {
-        const COMMAND: &str = "SetDevice";
         let msg = AmneziaWireguardMessage {
             cmd: AmneziaWireguardCmd::SetDevice,
             attributes,
@@ -236,7 +229,7 @@ impl AwgClient {
             .request(nlmsg)
             .await
             .map_err(|source| Error::Request {
-                command: COMMAND,
+                command: command.to_owned(),
                 source,
             })?;
         // This amneziawg kernel module doesn't always send a response despite NLM_F_ACK - an
@@ -244,14 +237,14 @@ impl AwgClient {
         match res.next().await {
             Some(result) => {
                 let rx_packet = result.map_err(|source| Error::Reply {
-                    command: COMMAND,
+                    command: command.to_owned(),
                     source,
                 })?;
                 if let NetlinkPayload::Error(e) = rx_packet.payload {
                     // `code: None` is an ACK (RFC 3549) - only `Some` is a real NACK.
                     if e.code.is_some() {
                         return Err(Error::Refused {
-                            command: COMMAND,
+                            command: command.to_owned(),
                             source: e.to_io(),
                         });
                     }
@@ -276,11 +269,9 @@ mod tests {
         attrs
     }
 
-    /// The bug this whole function's doc comment describes: an all-`None` `Obfuscation` (a
-    /// `plain: true` mesh link) must still emit real, explicit attributes - never nothing - since
-    /// AmneziaWG's `SetDevice` treats an omitted attribute as "leave the kernel's current value
-    /// alone", not "reset to default". The headers are the real WireGuard message types, not zero;
-    /// the decoys and the header protection key are left out.
+    /// An all-`None` `Obfuscation`, a plain link, still sends explicit attributes, since the
+    /// module keeps what it holds for an omitted one. The headers are the WireGuard message types,
+    /// not zero; the decoys and the header protection key are left out.
     #[test]
     fn default_obfuscation_still_pushes_every_junk_header_tuning_and_31_attribute() {
         use AmneziaWireguardAttribute as A;

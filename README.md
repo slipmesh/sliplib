@@ -426,8 +426,10 @@ family, version 3, which the module of AmneziaWG 3.0 or later speaks:
 - `interface::ensure_interface(rt, awg, entry)` brings one `sliplib_config::awg::InterfaceEntry`
   up to date: the link, its addresses and MTU, its key, port and obfuscation, and a peer diff
   against what the module holds, so an unchanged peer keeps its session. An entry the module would
-  refuse is refused before anything of it is touched. Every obfuscation value is sent, the
-  module's own default for one unset, since an omitted one keeps what the interface held;
+  refuse is refused before anything of it is touched. `jc`, `jmin`, `jmax`, `s1`-`s4`, `h1`-`h4`,
+  the tuning ranges and the 3.1 switches are always sent, an unset one as the module's own default,
+  since an omitted one keeps what the interface held; `i1`-`i5` and the header protection key are
+  sent only when set;
 - `handshake::run(rt, awg, tracked, protocol, verdict)` keeps, once a second, a kernel route for
   each `allowed_ips` entry of a tracked peer while its last handshake is under 180 seconds old,
   tagged `protocol`, and publishes which peers are connected. It starts from the routes the kernel
