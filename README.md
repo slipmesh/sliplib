@@ -316,8 +316,10 @@ too, as `network::NodeError`.
   left unset as `0` or `false`; the decoys and the header protection key only where set. No
   metrics listener: the Talos generator adds it.
 - `mint::create`, behind the `mint` feature, off by default: the secrets the file lacks, by entry,
-  no key for a node on no link, or `NoHeaderLeft` where an entry's headers leave no room. Only
-  `slipmesh` builds with it.
+  no key for a node on no link, or `NoHeaderLeft` where an entry's headers leave no room.
+  `mint::obfuscation`, behind the same feature: the fields one obfuscation outside the files
+  lacks, filled in; its `NoHeaderLeft` names no entry. A tool that creates secrets builds with it,
+  such as `slipmesh` and the road warrior client tool.
 - `mtu::mesh_mtu`: the largest MTU a full-size packet crosses every link's underlay at
   unfragmented, or `mesh.mtu` where it fits, counting every link's `s4`. It refuses a link limit
   below 1280, a `mesh.mtu` above a link's limit, each naming the link, a `mesh.mtu` below 1280, and

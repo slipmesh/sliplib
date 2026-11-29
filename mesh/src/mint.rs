@@ -168,30 +168,14 @@ mod tests {
         }
     }
 
-    // For an obfuscation outside a network's files, which the caller names in its own message.
+    // Outside a network's files there is no entry to name: the caller names it.
     #[test]
-    fn an_obfuscation_gets_the_fields_it_lacks_and_keeps_its_own() {
-        let mut held = Obfuscation {
-            jc: Some(7),
-            h1: Some(5000.into()),
-            ..Obfuscation::default()
-        };
-        let filled = super::obfuscation(&mut held).unwrap().unwrap();
-        assert_eq!((held.jc, held.h1), (Some(7), Some(5000.into())));
-        assert_eq!((filled.jc, filled.h1), (None, None));
-        assert!(filled.jmin.is_some() && filled.h4.is_some(), "{filled:?}");
-        held.validate().unwrap();
-        assert_eq!(super::obfuscation(&mut held), Ok(None));
-
+    fn an_obfuscation_with_no_header_left_is_refused_naming_no_entry() {
         let mut full = Obfuscation {
             h1: Some("0-4294967295".parse().unwrap()),
             ..Obfuscation::default()
         };
-        let refusal = super::obfuscation(&mut full).unwrap_err();
-        assert!(
-            refusal.to_string().starts_with("the magic headers"),
-            "{refusal}"
-        );
+        assert_eq!(super::obfuscation(&mut full), Err(NoHeaderLeft(None)));
     }
 
     #[test]
