@@ -417,26 +417,17 @@ version feature, which this crate leaves alone. rustls without a provider panics
 
 ### `sliplib-awg`
 
-Linux only. AmneziaWG interfaces through the `amneziawg` kernel module's own generic netlink
-family, version 3, which the module of AmneziaWG 3.0 or later speaks:
+Linux only. AmneziaWG interfaces through the `amneziawg` kernel module, of AmneziaWG 3.0 or later:
 
-- `genl::AwgClient`: the module's `GetDevice` and `SetDevice`. A `SetDevice` that an older module
-  refuses is sent again without AmneziaWG 3.1's two switches, `random_trailers` and
-  `disable_cookies`;
-- `interface::ensure_interface(rt, awg, entry)` brings one `sliplib_config::awg::InterfaceEntry`
-  up to date: the link, its addresses and MTU, its key, port and obfuscation, and a peer diff
-  against what the module holds, so an unchanged peer keeps its session. An entry the module would
-  refuse is refused before anything of it is touched. `jc`, `jmin`, `jmax`, `s1`-`s4`, `h1`-`h4`,
-  the tuning ranges and the 3.1 switches are always sent, an unset one as the module's own default,
-  since an omitted one keeps what the interface held; `i1`-`i5` and the header protection key are
-  sent only when set;
-- `handshake::run(rt, awg, tracked, protocol, verdict)` keeps, once a second, a kernel route for
-  each `allowed_ips` entry of a tracked peer while its last handshake is under 180 seconds old,
-  tagged `protocol`, and publishes which peers are connected. It starts from the routes the kernel
-  already holds with that tag, so a restart leaves nothing behind; `handshake::dump_peers` reads
-  each peer's last handshake and byte counters.
-
-The links, addresses and routes go through `sliplib_net::route::RtClient`.
+- `genl::AwgClient::connect()` opens the module's netlink socket;
+- `interface::ensure_interface(rt, awg, entry)` brings the interface of one
+  `sliplib_config::awg::InterfaceEntry` up to date, its peers included, `rt` being a
+  `sliplib_net::route::RtClient`;
+- `handshake::run(rt, awg, tracked, protocol, verdict)` runs forever, keeping a kernel route for
+  each `allowed_ips` entry of a tracked peer while its handshake is fresh, and sends the connected
+  peers to `verdict`. Its routes carry the protocol number `protocol`, and it takes every route of
+  that number on a tracked interface as its own: each caller needs a number of its own.
+  `handshake::dump_peers` reads each peer's last handshake and byte counters.
 
 ### `sliplib-secrets`
 
