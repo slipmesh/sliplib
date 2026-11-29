@@ -186,7 +186,12 @@ reaches every component. On top of its methods:
   wake-up after any link, route or address change (`link_route_and_address_changes`), read as it
   comes so that a burst is one wake and nothing queues. Another daemon's route to the same
   destination and table stays beside ours when the metrics differ; without a metric of its own a
-  route takes the kernel's default, 0 for IPv4 and 1024 for IPv6;
+  route takes the kernel's default, 0 for IPv4 and 1024 for IPv6. The same `RtClient` manages
+  links (`link_index`, `ensure_link`, `list_links`, `list_links_by_kind`, `delete_link`, `set_up`,
+  `set_mtu`) and their addresses: `ensure_addresses` leaves a link exactly the addresses given, of
+  either family;
+- with the feature `dns`, Linux only, `dns::lookup`: the addresses a name resolves to, an error after
+  `dns::LOOKUP_TIMEOUT`, 15 seconds, without an answer;
 - with the feature `nft`, Linux only, `nft`: `apply(nft, ruleset)` loads a ruleset through the
   `nft` binary at the path given, each table it declares replacing the loaded one in one
   transaction and every other table left as it is, and `all_present(nft, ruleset)` says whether
