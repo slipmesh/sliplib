@@ -190,8 +190,8 @@ reaches every component. On top of its methods:
   links (`link_index`, `ensure_link`, `list_links`, `list_links_by_kind`, `delete_link`, `set_up`,
   `set_mtu`) and their addresses: `ensure_addresses` leaves a link exactly the addresses given, of
   either family;
-- with the feature `dns`, Linux only, `dns::lookup`: the addresses a name resolves to, an error after
-  `dns::LOOKUP_TIMEOUT`, 15 seconds, without an answer;
+- with the feature `dns`, Linux only, `dns::lookup(target)`: the addresses a `host:port` target
+  resolves to, an error after `dns::LOOKUP_TIMEOUT`, 15 seconds, without an answer;
 - with the feature `nft`, Linux only, `nft`: `apply(nft, ruleset)` loads a ruleset through the
   `nft` binary at the path given, each table it declares replacing the loaded one in one
   transaction and every other table left as it is, and `all_present(nft, ruleset)` says whether

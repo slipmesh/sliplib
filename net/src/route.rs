@@ -154,7 +154,6 @@ impl RtClient {
     /// leave from, in the kernel's order. A dual-stack node's two need not share a link.
     pub async fn uplink(&self, family: Family) -> Result<Option<(String, Vec<IpAddr>)>, Error> {
         use rtnetlink::packet_route::AddressFamily;
-        use rtnetlink::packet_route::link::{LinkAttribute, LinkMessage};
 
         let _guard = self.lock.lock().await;
         let Some(oif) = self
@@ -164,23 +163,12 @@ impl RtClient {
         else {
             return Ok(None);
         };
-        let links: Vec<LinkMessage> = self
-            .handle
-            .link()
-            .get()
-            .execute()
-            .try_collect()
-            .await
-            .map_err(request(|| "list the links".to_owned()))?;
         // Listed, not looked up by index: a link gone since the route was read is no uplink.
-        let Some(name) = links
+        let Some(name) = self
+            .links_unlocked()
+            .await?
             .into_iter()
-            .filter(|link| link.header.index == oif)
-            .flat_map(|link| link.attributes)
-            .find_map(|attribute| match attribute {
-                LinkAttribute::IfName(name) => Some(name),
-                _ => None,
-            })
+            .find_map(|(name, index, _)| (index == oif).then_some(name))
         else {
             return Ok(None);
         };

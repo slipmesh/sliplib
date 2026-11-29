@@ -51,8 +51,8 @@ impl RtClient {
             .collect())
     }
 
-    /// Every link of the kind `kind`, what `ip -d link show` prints as `type <kind>`, as its name
-    /// and index.
+    /// Every link of the kind `kind`, the name `ip link add ... type <kind>` takes and `ip -d link
+    /// show` prints, as its name and index.
     pub async fn list_links_by_kind(&self, kind: &str) -> Result<Vec<(String, u32)>, Error> {
         let _guard = self.lock.lock().await;
         Ok(self
@@ -147,7 +147,7 @@ impl RtClient {
     }
 
     /// Each link's name, index and kind, where it has one.
-    async fn links_unlocked(&self) -> Result<Vec<(String, u32, Option<String>)>, Error> {
+    pub(crate) async fn links_unlocked(&self) -> Result<Vec<(String, u32, Option<String>)>, Error> {
         let mut links = self.handle.link().get().execute();
         let mut out = Vec::new();
         while let Some(link) = links

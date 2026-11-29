@@ -12,7 +12,7 @@ description = "CIDR parsing and arithmetic for the slipmesh components, on ipnet
 # Linux alone has netlink, and the tools that read slipmesh.yaml build anywhere: elsewhere the
 # feature builds nothing.
 netlink = ["dep:futures", "dep:rtnetlink", "dep:thiserror", "dep:tokio"]
-# Name lookups with a timeout, through tokio's resolver.
+# Name lookups with a timeout, through tokio, which only Linux builds take as a dependency.
 dns = ["dep:thiserror", "dep:tokio", "tokio/net", "tokio/time"]
 # Applying a ruleset runs the `nft` binary, which only Linux has.
 nft = ["dep:thiserror", "dep:tokio", "tokio/io-util", "tokio/process"]
