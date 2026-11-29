@@ -47,7 +47,8 @@ tokio-graceful-shutdown = "0.20.0"
 # The shutdown token tokio-graceful-shutdown hands out, at the version it builds on.
 tokio-util = { version = "0.7.20", default-features = false }
 tempfile = "3.27.0"
-# The signals of the runtime's tests, at the version atomic-write-file builds on.
+# The signals of the runtime's tests and the network namespaces of the netns tests, at the version
+# atomic-write-file builds on.
 nix = { version = "0.32.0", default-features = false, features = ["signal"] }
 thiserror = "2.0.21"
 serde = { version = "1.0.229", features = ["derive"] }

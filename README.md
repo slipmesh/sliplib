@@ -187,6 +187,9 @@ reaches every component. On top of its methods:
   comes so that a burst is one wake and nothing queues. Another daemon's route to the same
   destination and table stays beside ours when the metrics differ; without a metric of its own a
   route takes the kernel's default, 0 for IPv4 and 1024 for IPv6;
+- with the feature `testing`, Linux only, `testing`: for a test that needs a network namespace of
+  its own, `own_network_namespace()` moves the test's thread into a new one, and `ip(args)` runs
+  `ip` and returns what it prints, panicking where either fails;
 - `mtu::MIN_IPV6_MTU`, 1280, the least MTU of a link that carries IPv6, and
   `mtu::MESH_MTU_ANNOTATION`, the annotation of a node's `Node` object that carries the mesh MTU.
 

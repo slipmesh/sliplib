@@ -12,6 +12,8 @@ description = "CIDR parsing and arithmetic for the slipmesh components, on ipnet
 # Linux alone has netlink, and the tools that read slipmesh.yaml build anywhere: elsewhere the
 # feature builds nothing.
 netlink = ["dep:futures", "dep:rtnetlink", "dep:thiserror", "dep:tokio"]
+# The helpers of the tests that need a network namespace of their own, for every component's.
+testing = ["dep:nix"]
 
 [dependencies]
 ipnet.workspace = true
@@ -21,12 +23,12 @@ futures = { workspace = true, optional = true }
 rtnetlink = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt", "sync"] }
+nix = { workspace = true, optional = true, features = ["sched"] }
 
 [dev-dependencies]
 futures.workspace = true
-nix = { workspace = true, features = ["sched"] }
 tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [[test]]
 name = "netns"
-required-features = ["netlink"]
+required-features = ["netlink", "testing"]

@@ -4,6 +4,8 @@
 pub mod mtu;
 #[cfg(all(feature = "netlink", target_os = "linux"))]
 pub mod route;
+#[cfg(all(feature = "testing", target_os = "linux"))]
+pub mod testing;
 
 use std::fmt;
 use std::net::IpAddr;

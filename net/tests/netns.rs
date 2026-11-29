@@ -2,15 +2,12 @@
 //! section says.
 #![cfg(target_os = "linux")]
 
-#[path = "support/netns.rs"]
-mod support;
-
 use futures::StreamExt;
 use sliplib_net::route::{self, MAIN_TABLE, Route, RtClient};
+use sliplib_net::testing::{ip, own_network_namespace};
 use sliplib_net::{Family, IpNet};
 use std::net::IpAddr;
 use std::time::Duration;
-use support::{ip, own_network_namespace};
 
 const TABLE: u32 = 152;
 const PROTOCOL: u8 = 152;
