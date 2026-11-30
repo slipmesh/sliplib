@@ -5,7 +5,8 @@ use crate::{Family, IpNet};
 use futures::{Stream, StreamExt, TryStreamExt};
 use rtnetlink::packet_route::address::AddressMessage;
 use rtnetlink::packet_route::route::{
-    RouteAddress, RouteAttribute, RouteHeader, RouteMessage, RouteProtocol, RouteScope, RouteVia,
+    RouteAddress, RouteAttribute, RouteFlags, RouteHeader, RouteMessage, RouteProtocol, RouteScope,
+    RouteVia,
 };
 use rtnetlink::{Handle, RouteMessageBuilder};
 use std::fmt;
@@ -28,6 +29,9 @@ pub struct Route {
     /// `None` is the kernel's default, which differs by family: 0 for IPv4, which wins over every
     /// other metric, and 1024 for IPv6, which loses to most. Listed, IPv4's 0 reads as `None`.
     pub metric: Option<u32>,
+    /// The gateway is taken as on the link whatever the link's addresses. BIRD learns a route
+    /// through a gateway on no connected network only with it.
+    pub onlink: bool,
 }
 
 impl fmt::Display for Route {
@@ -45,6 +49,9 @@ impl fmt::Display for Route {
         }
         if let Some(metric) = self.metric {
             write!(f, " metric {metric}")?;
+        }
+        if self.onlink {
+            write!(f, " onlink")?;
         }
         Ok(())
     }
@@ -277,6 +284,9 @@ fn route_message(route: &Route, action: &'static str) -> Result<RouteMessage, Er
     if let Some(metric) = route.metric {
         builder = builder.priority(metric);
     }
+    if route.onlink {
+        builder = builder.onlink();
+    }
     Ok(builder.build())
 }
 
@@ -312,6 +322,7 @@ fn route_of(message: &RouteMessage) -> Option<Route> {
         gateway,
         oif,
         metric,
+        onlink: message.header.flags.contains(RouteFlags::Onlink),
     })
 }
 
@@ -408,6 +419,16 @@ mod tests {
                 gateway: Some("198.51.100.1".parse().unwrap()),
                 oif: Some(7),
                 metric: Some(16),
+                onlink: false,
+            },
+            Route {
+                destination: "203.0.113.0/24".parse().unwrap(),
+                table: 152,
+                protocol: 152,
+                gateway: Some("198.51.100.1".parse().unwrap()),
+                oif: Some(7),
+                metric: Some(16),
+                onlink: true,
             },
             Route {
                 destination: "192.0.2.0/24".parse().unwrap(),
@@ -416,6 +437,7 @@ mod tests {
                 gateway: Some("2001:db8::1".parse().unwrap()),
                 oif: Some(7),
                 metric: None,
+                onlink: false,
             },
             Route {
                 destination: "2001:db8::/32".parse().unwrap(),
@@ -424,6 +446,7 @@ mod tests {
                 gateway: None,
                 oif: None,
                 metric: None,
+                onlink: false,
             },
         ] {
             assert_eq!(
