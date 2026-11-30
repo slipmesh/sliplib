@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.31.0] - 2026-11-30
+
+### Breaking changes 💥
+
+- Let a route be on-link (#133)
+
+### Documentation 📚
+
+- Shorten the README (#132)
+
 ## [0.30.0] - 2026-11-29
 
 ### Breaking changes 💥
