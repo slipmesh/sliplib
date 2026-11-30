@@ -45,6 +45,7 @@ fn ours(destination: &str, gateway: &str, oif: u32) -> Route {
         gateway: Some(address(gateway)),
         oif: Some(oif),
         metric: Some(METRIC),
+        onlink: false,
     }
 }
 
@@ -119,6 +120,7 @@ async fn a_delete_takes_ours_alone_a_missing_route_is_already_deleted_and_a_refu
         gateway: None,
         oif: Some(up0),
         metric: Some(METRIC),
+        onlink: false,
     };
     assert!(listed(&rt).await.contains(&linked));
 
@@ -149,6 +151,7 @@ async fn a_route_on_a_link_alone_lands_in_main() {
         gateway: None,
         oif: Some(up0),
         metric: None,
+        onlink: false,
     };
 
     rt.route_replace(&route).await.unwrap();
@@ -158,6 +161,36 @@ async fn a_route_on_a_link_alone_lands_in_main() {
         ip("-4 route show table main proto 200"),
         "203.0.113.0/24 dev up0 \n"
     );
+}
+
+#[tokio::test]
+#[ignore = "needs its own network namespace"]
+async fn a_route_through_a_gateway_off_the_links_subnet_is_on_link_and_listed_so() {
+    own_network_namespace();
+    ip("link add up0 type dummy");
+    ip("link set up0 up");
+    ip("addr add 192.0.2.5/32 dev up0");
+    ip("addr add 2001:db8::5/128 dev up0 nodad");
+    ip("-4 route add 198.51.100.1 dev up0");
+    ip("-6 route add 3fff::1 dev up0");
+    let up0 = index("up0");
+    let rt = RtClient::connect().unwrap();
+    let routes = [
+        Route {
+            onlink: true,
+            ..ours("203.0.113.0/24", "198.51.100.1", up0)
+        },
+        Route {
+            onlink: true,
+            ..ours("3fff:1::/32", "3fff::1", up0)
+        },
+    ];
+
+    for route in &routes {
+        rt.route_replace(route).await.unwrap();
+    }
+
+    assert_eq!(listed(&rt).await, routes);
 }
 
 #[tokio::test]

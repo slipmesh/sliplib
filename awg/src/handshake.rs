@@ -150,6 +150,7 @@ fn route(index: u32, cidr: IpNet, protocol: u8) -> Route {
         gateway: None,
         oif: Some(index),
         metric: None,
+        onlink: false,
     }
 }
 
