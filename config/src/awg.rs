@@ -98,8 +98,10 @@ impl InterfaceEntry {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Invalid {
-    #[error("interface name must not be empty")]
-    EmptyInterfaceName,
+    #[error(
+        "interface {interface:?} does not start with interface_prefix {prefix:?}, so the daemon would never remove it - name it with the prefix"
+    )]
+    OutsidePrefix { interface: String, prefix: String },
     #[error("interface name {0:?} is longer than 15 bytes (IFNAMSIZ)")]
     InterfaceNameTooLong(String),
     #[error("duplicate interface name {0:?}")]
@@ -129,8 +131,11 @@ pub enum Invalid {
 pub fn validate(cfg: &AwgConfig) -> Result<(), Invalid> {
     let mut seen_names = HashSet::new();
     for iface in &cfg.interfaces {
-        if iface.name.is_empty() {
-            return Err(Invalid::EmptyInterfaceName);
+        if !iface.name.starts_with(cfg.interface_prefix.as_str()) {
+            return Err(Invalid::OutsidePrefix {
+                interface: iface.name.clone(),
+                prefix: cfg.interface_prefix.as_str().to_owned(),
+            });
         }
         if iface.name.len() > 15 {
             return Err(Invalid::InterfaceNameTooLong(iface.name.clone()));
@@ -262,7 +267,7 @@ interfaces:
         name: east
         endpoint: "192.0.2.7:51820"
         persistent_keepalive: 20-30
-  - name: rw-north
+  - name: mesh-e5f6a7b8
     listen_port: 51900
     addresses: ["203.0.113.1/27", "3fff:99::1/64"]
     private_key: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
@@ -392,17 +397,17 @@ interfaces:
             allowed_ips: Some(vec![Prefix::try_from(allowed.to_owned()).unwrap()]),
             persistent_keepalive: None,
         };
-        let mut a = iface("a");
+        let mut a = iface("mesh-a");
         a.peers = vec![peer("203.0.113.1/32"), peer("203.0.113.2/32")];
         let cases: [(&str, Vec<InterfaceEntry>, IsTheRefusal); 2] = [
             (
-                "two interfaces named dup",
-                vec![iface("dup"), iface("dup")],
-                |refused| matches!(refused, Invalid::DuplicateInterface(name) if name == "dup"),
+                "two interfaces named mesh-dup",
+                vec![iface("mesh-dup"), iface("mesh-dup")],
+                |refused| matches!(refused, Invalid::DuplicateInterface(name) if name == "mesh-dup"),
             ),
             ("two peers of the key k", vec![a], |refused| {
                 matches!(refused, Invalid::DuplicatePeer { interface, public_key }
-                    if interface == "a" && public_key == "k")
+                    if interface == "mesh-a" && public_key == "k")
             }),
         ];
         for (case, interfaces, is_the_refusal) in cases {
@@ -412,18 +417,31 @@ interfaces:
     }
 
     #[test]
+    fn an_interface_outside_the_prefix_is_refused() {
+        validate(&awg(vec![iface("mesh-a")])).unwrap();
+        for name in ["", "rw-north", "mesh"] {
+            let refused = validate(&awg(vec![iface(name)])).expect_err(name);
+            assert!(
+                matches!(&refused, Invalid::OutsidePrefix { interface, prefix }
+                    if interface == name && prefix == "mesh-"),
+                "{name:?}: {refused:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_name_fills_ifnamsiz_and_one_byte_more_is_refused() {
         let named = |name: &str| validate(&awg(vec![iface(name)]));
-        named("fifteen-bytes-1").unwrap();
-        let refused = named("sixteen-bytes-16").unwrap_err();
+        named("mesh-fifteen-15").unwrap();
+        let refused = named("mesh-sixteen-016").unwrap_err();
         assert!(
-            matches!(&refused, Invalid::InterfaceNameTooLong(name) if name == "sixteen-bytes-16"),
+            matches!(&refused, Invalid::InterfaceNameTooLong(name) if name == "mesh-sixteen-016"),
             "{refused:?}"
         );
     }
 
     fn dialed(persistent_keepalive: Option<Range<u16>>) -> AwgConfig {
-        let mut a = iface("a");
+        let mut a = iface("mesh-a");
         a.peers.push(PeerEntry {
             public_key: "k".to_string(),
             name: None,
@@ -544,7 +562,7 @@ interfaces:
             else {
                 panic!("{refused}");
             };
-            assert_eq!((interface.as_str(), peer.as_str()), ("a", "k"));
+            assert_eq!((interface.as_str(), peer.as_str()), ("mesh-a", "k"));
             assert_eq!(
                 Some(*range),
                 config.interfaces[0].peers[0].persistent_keepalive
