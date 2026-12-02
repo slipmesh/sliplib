@@ -3,9 +3,7 @@
 
 use super::name::is_name_character;
 use super::{ClassName, Map, Name, Platform, unique_keys};
-use crate::router::{
-    BFD_DEFAULT_MIN_RX_MS, BFD_DEFAULT_MIN_TX_MS, BFD_DEFAULT_MULTIPLIER, InterfacePattern,
-};
+use crate::router::InterfacePattern;
 use crate::{Mark, Obfuscation, Prefix4, Prefix6, Range};
 use serde::{Deserialize, Deserializer, Serialize};
 use sliplib_secrets::wireguard::PrivateKey;
@@ -71,10 +69,12 @@ pub struct Bgp {
     pub number: NonZeroU32,
 }
 
-// A zero default fails to compile: `unwrap` runs with the constant.
-const DEFAULT_MIN_RX_MS: NonZeroU32 = NonZeroU32::new(BFD_DEFAULT_MIN_RX_MS).unwrap();
-const DEFAULT_MIN_TX_MS: NonZeroU32 = NonZeroU32::new(BFD_DEFAULT_MIN_TX_MS).unwrap();
-const DEFAULT_MULTIPLIER: NonZeroU8 = NonZeroU8::new(BFD_DEFAULT_MULTIPLIER).unwrap();
+// BIRD's defaults call a session dead after ~500 ms, too short over long tunnels where a stall is
+// normal and a flap costs more than slow convergence. 300 ms, multiplier 5: ~1.5 s, against
+// OSPF's 40 s.
+const DEFAULT_MIN_RX_MS: NonZeroU32 = NonZeroU32::new(300).unwrap();
+const DEFAULT_MIN_TX_MS: NonZeroU32 = NonZeroU32::new(300).unwrap();
+const DEFAULT_MULTIPLIER: NonZeroU8 = NonZeroU8::new(5).unwrap();
 
 fn default_min_rx_ms() -> NonZeroU32 {
     DEFAULT_MIN_RX_MS

@@ -8,43 +8,13 @@ use sliplib_net::IpNet;
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv6Addr};
 
-/// BIRD's defaults call a session dead after ~500 ms, too short over long tunnels where a stall is
-/// normal and a flap costs more than slow convergence. 300 ms, multiplier 5: ~1.5 s, against
-/// OSPF's 40 s.
-pub const BFD_DEFAULT_MIN_RX_MS: u32 = 300;
-pub const BFD_DEFAULT_MIN_TX_MS: u32 = 300;
-pub const BFD_DEFAULT_MULTIPLIER: u8 = 5;
-
-fn default_bfd_min_rx_ms() -> u32 {
-    BFD_DEFAULT_MIN_RX_MS
-}
-fn default_bfd_min_tx_ms() -> u32 {
-    BFD_DEFAULT_MIN_TX_MS
-}
-fn default_bfd_multiplier() -> u8 {
-    BFD_DEFAULT_MULTIPLIER
-}
-
 /// Only what both BIRD and RouterOS take: one end set otherwise would differ from the other. No
 /// authentication: the packets travel inside WireGuard.
 #[derive(Deserialize, Serialize, Debug, PartialEq, Clone)]
 pub struct BfdSettings {
-    #[serde(default = "default_bfd_min_rx_ms")]
     pub min_rx_ms: u32,
-    #[serde(default = "default_bfd_min_tx_ms")]
     pub min_tx_ms: u32,
-    #[serde(default = "default_bfd_multiplier")]
     pub multiplier: u8,
-}
-
-impl Default for BfdSettings {
-    fn default() -> Self {
-        Self {
-            min_rx_ms: BFD_DEFAULT_MIN_RX_MS,
-            min_tx_ms: BFD_DEFAULT_MIN_TX_MS,
-            multiplier: BFD_DEFAULT_MULTIPLIER,
-        }
-    }
 }
 
 /// The interface that carries the node's loopbacks: OSPF runs on it as a stub, with no BFD.
@@ -126,20 +96,15 @@ impl From<InterfacePattern> for String {
 pub struct RouterConfig {
     pub node: NodeIdentity,
     pub bgp_as: u32,
-    #[serde(default)]
     pub bgp_peers: Vec<BgpPeerEntry>,
     /// BFD on the OSPF links; the RouterOS tool reads it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bfd: Option<BfdSettings>,
-    #[serde(default)]
     pub ospf_interfaces: Vec<InterfacePattern>,
     /// `protocol direct` sources, whose connected routes go out over iBGP as `router-lo`'s do.
-    #[serde(default)]
     pub direct_interfaces: Vec<InterfacePattern>,
     /// A kernel route at or inside one is announced over iBGP.
-    #[serde(default)]
     pub learn: Vec<Prefix4>,
-    #[serde(default)]
     pub announce: Vec<AnnounceEntry>,
 }
 
@@ -206,8 +171,6 @@ pub struct BgpPeerEntry {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct AnnounceEntry {
     pub net: Prefix4,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
 }
 
 /// What the daemon would refuse, or fail on once running.
@@ -260,23 +223,41 @@ mod tests {
 
     type IsTheRefusal = fn(&Invalid) -> bool;
 
-    fn minimal_yaml() -> &'static str {
-        r#"
-node:
-  loopback_addresses: ["198.51.100.1/32", "3fff::1/128"]
-bgp_as: 64496
-"#
+    const LISTS: &str =
+        "bgp_peers: []\nospf_interfaces: []\ndirect_interfaces: []\nlearn: []\nannounce: []\n";
+
+    /// `minimal_yaml` with `line` in place of the empty list it names.
+    fn with_list(line: &str) -> String {
+        let key = line.split(':').next().unwrap();
+        format!(
+            "{}{line}\n",
+            minimal_yaml().replace(&format!("{key}: []\n"), "")
+        )
+    }
+
+    fn minimal_yaml() -> String {
+        format!(
+            "node:\n  loopback_addresses: [\"198.51.100.1/32\", \"3fff::1/128\"]\nbgp_as: 64496\n{LISTS}"
+        )
     }
 
     #[test]
     fn validate_rejects_what_bird_or_the_daemon_would_fail_on() {
         fn with(edit: fn(&mut RouterConfig)) -> RouterConfig {
-            let mut cfg: RouterConfig = sliplib_yaml::from_str(minimal_yaml()).unwrap();
+            let mut cfg: RouterConfig = sliplib_yaml::from_str(&minimal_yaml()).unwrap();
             edit(&mut cfg);
             cfg
         }
         fn with_bfd(setting: &str) -> RouterConfig {
-            sliplib_yaml::from_str(&format!("{}bfd:\n  {setting}: 0\n", minimal_yaml())).unwrap()
+            let value = |name| if name == setting { 0 } else { 5 };
+            sliplib_yaml::from_str(&format!(
+                "{}bfd: {{min_rx_ms: {}, min_tx_ms: {}, multiplier: {}}}\n",
+                minimal_yaml(),
+                value("min_rx_ms"),
+                value("min_tx_ms"),
+                value("multiplier")
+            ))
+            .unwrap()
         }
         let cases: [(&str, RouterConfig, IsTheRefusal); 5] = [
             ("bfd.min_rx_ms: 0", with_bfd("min_rx_ms"), |refused| {
@@ -327,7 +308,6 @@ direct_interfaces: ["lan0"]
 learn: ["203.0.113.0/27"]
 announce:
   - net: "203.0.113.192/26"
-    label: "k8s-services"
   - net: "203.0.113.128/26"
 "#;
         let cfg: RouterConfig = sliplib_yaml::from_str(yaml).unwrap();
@@ -339,7 +319,6 @@ announce:
             .map(InterfacePattern::as_str)
             .collect();
         assert_eq!(direct, ["lan0"]);
-        assert_eq!(cfg.announce[0].label.as_deref(), Some("k8s-services"));
         assert_eq!(
             sliplib_yaml::to_value(&cfg).unwrap(),
             sliplib_yaml::from_str::<sliplib_yaml::Value>(yaml).unwrap()
@@ -348,14 +327,14 @@ announce:
 
     #[test]
     fn a_config_without_bfd_is_written_without_its_key() {
-        let cfg: RouterConfig = sliplib_yaml::from_str(minimal_yaml()).unwrap();
+        let cfg: RouterConfig = sliplib_yaml::from_str(&minimal_yaml()).unwrap();
         let written = sliplib_yaml::to_value(&cfg).unwrap();
         assert_eq!(written.get("bfd"), None);
     }
 
     fn with_loopbacks(list: &str) -> Result<RouterConfig, String> {
         sliplib_yaml::from_str(&format!(
-            "node:\n  loopback_addresses: {list}\nbgp_as: 64496\n"
+            "node:\n  loopback_addresses: {list}\nbgp_as: 64496\n{LISTS}"
         ))
         .map_err(|error| error.to_string())
     }
@@ -427,7 +406,7 @@ announce:
             ("learn: [\"3fff::/64\"]", "learn"),
             ("announce: [{net: \"3fff::/64\"}]", "announce[0]"),
         ] {
-            let text = format!("{}{yaml}\n", minimal_yaml());
+            let text = with_list(yaml);
             let err = sliplib_yaml::from_str::<RouterConfig>(&text)
                 .unwrap_err()
                 .to_string();
@@ -493,7 +472,7 @@ announce:
 
     #[test]
     fn a_pattern_is_written_as_read() {
-        let yaml = format!("{}ospf_interfaces: [mesh-*, router-lo]\n", minimal_yaml());
+        let yaml = with_list("ospf_interfaces: [mesh-*, router-lo]");
         let cfg: RouterConfig = sliplib_yaml::from_str(&yaml).unwrap();
         assert_eq!(
             sliplib_yaml::to_string(&cfg.ospf_interfaces).unwrap(),
@@ -502,9 +481,31 @@ announce:
     }
 
     #[test]
-    fn bfd_settings_left_out_take_the_defaults() {
-        let yaml = format!("{}bfd: {{}}\n", minimal_yaml());
-        let cfg: RouterConfig = sliplib_yaml::from_str(&yaml).unwrap();
-        assert_eq!(cfg.bfd, Some(BfdSettings::default()));
+    fn a_list_or_a_bfd_setting_left_out_is_refused_naming_it() {
+        let whole = minimal_yaml();
+        sliplib_yaml::from_str::<RouterConfig>(&whole).unwrap();
+        let bfd = "bfd: {min_rx_ms: 300, min_tx_ms: 300, multiplier: 5}\n";
+        sliplib_yaml::from_str::<RouterConfig>(&format!("{whole}{bfd}")).unwrap();
+        let mut cases: Vec<(&str, String)> = [
+            "bgp_peers",
+            "ospf_interfaces",
+            "direct_interfaces",
+            "learn",
+            "announce",
+        ]
+        .into_iter()
+        .map(|key| (key, whole.replace(&format!("{key}: []\n"), "")))
+        .collect();
+        for (key, without) in [
+            ("min_rx_ms", "min_rx_ms: 300, "),
+            ("min_tx_ms", "min_tx_ms: 300, "),
+            ("multiplier", ", multiplier: 5"),
+        ] {
+            cases.push((key, format!("{whole}{}", bfd.replace(without, ""))));
+        }
+        for (key, left_out) in cases {
+            let refused = sliplib_yaml::from_str::<RouterConfig>(&left_out).unwrap_err();
+            assert!(refused.to_string().contains(key), "{key}: {refused}");
+        }
     }
 }

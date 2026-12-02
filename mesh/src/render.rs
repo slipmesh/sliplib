@@ -107,7 +107,7 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
             .routing
             .announce
             .iter()
-            .map(|&net| AnnounceEntry { net, label: None })
+            .map(|&net| AnnounceEntry { net })
             .collect(),
     }
 }
@@ -164,7 +164,13 @@ fn mesh_interfaces_for(
             addresses.push(Prefix(IpAddr::V4(tunnel_v4).into()));
         }
 
-        let mut interface = InterfaceEntry {
+        let endpoint = peer_node
+            .underlay()
+            .and_then(|underlay| underlay.endpoint.as_ref())
+            .map(|endpoint| addressing::endpoint(endpoint.host(), port));
+        let persistent_keepalive = endpoint.is_some().then(|| keepalive_of(&link.kind));
+
+        let interface = InterfaceEntry {
             name: format!("{}{peer_name}", mesh.interface_prefix()),
             listen_port: port,
             addresses,
@@ -174,26 +180,28 @@ fn mesh_interfaces_for(
             peers: vec![PeerEntry {
                 public_key: peer_private_key.public_key().map_err(key_of(peer_name))?,
                 name: Some(peer_name.to_owned()),
-                endpoint: peer_node
-                    .underlay()
-                    .and_then(|underlay| underlay.endpoint.as_ref())
-                    .map(|endpoint| addressing::endpoint(endpoint.host(), port)),
+                endpoint,
                 allowed_ips: None,
-                persistent_keepalive: link.kind.persistent_keepalive(),
+                persistent_keepalive,
             }],
         };
-        interface.peers[0].persistent_keepalive =
-            resolved_keepalive(&interface, &interface.peers[0]);
         out.push(interface);
     }
     Ok(out)
 }
 
-/// What the daemon sends `peer` of `interface`, written out; none to a peer it does not dial.
-fn resolved_keepalive(interface: &InterfaceEntry, peer: &PeerEntry) -> Option<Range<u16>> {
-    peer.endpoint
-        .is_some()
-        .then(|| interface.keepalive_of(peer))
+/// On a `wireguard` link that sets none: what WireGuard's tools suggest behind NAT.
+const PLAIN_KEEPALIVE: Range<u16> = Range::constant(25, 25);
+
+/// On `amneziawg`: drawn anew at every timer, so they are no clock to tell it by.
+const OBFUSCATED_KEEPALIVE: Range<u16> = Range::constant(20, 30);
+
+/// The link's own, or the default of its type.
+fn keepalive_of(kind: &LinkKind) -> Range<u16> {
+    kind.persistent_keepalive().unwrap_or(match kind {
+        LinkKind::Wireguard(_) => PLAIN_KEEPALIVE,
+        LinkKind::Amneziawg(_) => OBFUSCATED_KEEPALIVE,
+    })
 }
 
 pub(crate) fn render_awg_config(
@@ -539,8 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dialed_peer_on_a_link_that_sets_none_gets_what_the_daemon_gives_its_type() {
-        use sliplib_config::awg::{OBFUSCATED_KEEPALIVE, PLAIN_KEEPALIVE};
+    fn a_dialed_peer_on_a_link_that_sets_none_gets_the_default_of_its_type() {
         let network = example("{}");
         assert_eq!(
             peer_keepalive(&network, "node-a", "node-b"),
@@ -654,7 +661,7 @@ mod tests {
         assert_eq!(interface.obfuscation, Obfuscation::default());
         assert_eq!(
             interface.peers[0].persistent_keepalive,
-            Some(sliplib_config::awg::PLAIN_KEEPALIVE)
+            Some(PLAIN_KEEPALIVE)
         );
     }
 
@@ -756,10 +763,6 @@ mod tests {
                 .map(|entry| entry.net.0.to_string())
                 .collect();
             assert_eq!(announced, announce, "{node}");
-            assert!(
-                router.announce.iter().all(|entry| entry.label.is_none()),
-                "{node}"
-            );
         }
     }
 }

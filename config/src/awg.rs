@@ -13,7 +13,6 @@ pub struct AwgConfig {
     /// The daemon removes an `amneziawg` interface of this prefix that the config does not name, and
     /// no other.
     pub interface_prefix: InterfacePrefix,
-    #[serde(default)]
     pub interfaces: Vec<InterfaceEntry>,
 }
 
@@ -22,16 +21,13 @@ pub struct InterfaceEntry {
     /// At most 15 bytes: `IFNAMSIZ` is 16 with the NUL.
     pub name: String,
     pub listen_port: u16,
-    #[serde(default)]
     pub addresses: Vec<Prefix>,
     /// The daemon generates and keeps none.
     pub private_key: PrivateKey,
-    #[serde(default)]
     pub obfuscation: Obfuscation,
     /// Unset leaves the kernel's default for a new interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mtu: Option<u32>,
-    #[serde(default)]
     pub peers: Vec<PeerEntry>,
 }
 
@@ -47,8 +43,7 @@ pub struct PeerEntry {
     /// [`PeerEntry::allowed_ips_or_all`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_ips: Option<Vec<Prefix>>,
-    /// Seconds, or a range the module draws from at every timer; `0` sends none. What counts is
-    /// [`InterfaceEntry::keepalive_of`].
+    /// Seconds, or a range the module draws from at every timer; `0` or unset sends none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub persistent_keepalive: Option<Range<u16>>,
 }
@@ -61,35 +56,6 @@ impl PeerEntry {
                 Prefix(Ipv4Net::default().into()),
                 Prefix(Ipv6Net::default().into()),
             ]
-        })
-    }
-}
-
-/// Of a dialed peer that sets none, on a plain interface: what WireGuard's tools suggest behind
-/// NAT.
-pub const PLAIN_KEEPALIVE: Range<u16> = Range::constant(25, 25);
-
-/// On an obfuscated interface: drawn anew at every timer, so they are no clock to tell it by.
-pub const OBFUSCATED_KEEPALIVE: Range<u16> = Range::constant(20, 30);
-
-pub const NO_KEEPALIVE: Range<u16> = Range::constant(0, 0);
-
-impl InterfaceEntry {
-    /// No field of the obfuscation set.
-    pub fn is_plain(&self) -> bool {
-        self.obfuscation == Obfuscation::default()
-    }
-
-    /// None for a peer without an `endpoint`; else its own, or [`PLAIN_KEEPALIVE`] or
-    /// [`OBFUSCATED_KEEPALIVE`].
-    pub fn keepalive_of(&self, peer: &PeerEntry) -> Range<u16> {
-        if peer.endpoint.is_none() {
-            return NO_KEEPALIVE;
-        }
-        peer.persistent_keepalive.unwrap_or(if self.is_plain() {
-            PLAIN_KEEPALIVE
-        } else {
-            OBFUSCATED_KEEPALIVE
         })
     }
 }
@@ -245,12 +211,30 @@ mod tests {
 
     #[test]
     fn an_mtu_is_read_when_given_and_left_out_when_not() {
-        let yaml = "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    private_key: \
-                    \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    mtu: 1420\n";
+        let yaml = "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    \
+                    addresses: []\n    private_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    \
+                    obfuscation: {}\n    mtu: 1420\n    peers: []\n";
         let cfg: AwgConfig = sliplib_yaml::from_str(yaml).unwrap();
         assert_eq!(cfg.interfaces[0].mtu, Some(1420));
         let unset = awg(vec![iface("mesh-a")]);
         assert!(!sliplib_yaml::to_string(&unset).unwrap().contains("mtu"));
+    }
+
+    #[test]
+    fn a_list_or_the_obfuscation_left_out_is_refused_naming_it() {
+        let whole = "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    \
+                     addresses: []\n    private_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    \
+                     obfuscation: {}\n    peers: []\n";
+        sliplib_yaml::from_str::<AwgConfig>(whole).unwrap();
+        for (key, left_out) in [
+            ("interfaces", "interface_prefix: mesh-\n".to_owned()),
+            ("addresses", whole.replace("    addresses: []\n", "")),
+            ("obfuscation", whole.replace("    obfuscation: {}\n", "")),
+            ("peers", whole.replace("    peers: []\n", "")),
+        ] {
+            let refused = sliplib_yaml::from_str::<AwgConfig>(&left_out).unwrap_err();
+            assert!(refused.to_string().contains(key), "{key}: {refused}");
+        }
     }
 
     const FULL_CONFIG: &str = r#"
@@ -476,71 +460,6 @@ interfaces:
     fn waited_for(mut config: AwgConfig) -> AwgConfig {
         config.interfaces[0].peers[0].endpoint = None;
         config
-    }
-
-    fn keepalive_of_the_peer(config: &AwgConfig) -> Range<u16> {
-        let interface = &config.interfaces[0];
-        interface.keepalive_of(&interface.peers[0])
-    }
-
-    /// An interface is obfuscated by any field of its obfuscation, and by none in particular.
-    fn obfuscated_by(field: &str, mut config: AwgConfig) -> AwgConfig {
-        let obfuscation = &mut config.interfaces[0].obfuscation;
-        match field {
-            "jc" => obfuscation.jc = Some(4),
-            "keepalive_timeout" => obfuscation.keepalive_timeout = Some(12.into()),
-            "random_trailers" => obfuscation.random_trailers = Some(false),
-            other => panic!("{other}"),
-        }
-        config
-    }
-
-    #[test]
-    fn a_dialed_peer_is_sent_its_own_keepalive_or_its_interfaces_and_one_waited_for_none() {
-        let (dialed_peer, waited) = (true, false);
-        let wide = Range::new(20, 30).unwrap();
-        for (dials, own, obfuscating, sent) in [
-            (dialed_peer, None, None, Range::from(25)),
-            (dialed_peer, None, Some("jc"), wide),
-            (dialed_peer, None, Some("keepalive_timeout"), wide),
-            (dialed_peer, None, Some("random_trailers"), wide),
-            (dialed_peer, Some(Range::from(7)), None, Range::from(7)),
-            (
-                dialed_peer,
-                Some(Range::from(7)),
-                Some("jc"),
-                Range::from(7),
-            ),
-            (dialed_peer, Some(Range::from(0)), None, Range::from(0)),
-            (
-                dialed_peer,
-                Some(Range::from(0)),
-                Some("jc"),
-                Range::from(0),
-            ),
-            (waited, None, None, NO_KEEPALIVE),
-            (waited, None, Some("jc"), NO_KEEPALIVE),
-            (waited, Some(Range::from(7)), None, NO_KEEPALIVE),
-            (waited, Some(Range::from(7)), Some("jc"), NO_KEEPALIVE),
-            (waited, Some(wide), None, NO_KEEPALIVE),
-            (waited, Some(wide), Some("jc"), NO_KEEPALIVE),
-        ] {
-            let case = format!("dials: {dials}, own: {own:?}, obfuscated by: {obfuscating:?}");
-            let mut config = dialed(own);
-            if let Some(field) = obfuscating {
-                config = obfuscated_by(field, config);
-            }
-            assert_eq!(
-                config.interfaces[0].is_plain(),
-                obfuscating.is_none(),
-                "{case}"
-            );
-            if !dials {
-                config = waited_for(config);
-            }
-            assert_eq!(keepalive_of_the_peer(&config), sent, "{case}");
-        }
-        assert_eq!(NO_KEEPALIVE, Range::from(0));
     }
 
     fn keepalive(written: &str) -> Option<Range<u16>> {
