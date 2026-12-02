@@ -142,8 +142,8 @@ slipmesh:
 
 `version` is the syntax of the format as a whole, 2 in this document. It changes only when the
 syntax is replaced, which means converting every file. A tool refuses a `network` document whose
-`version` is an integer other than 2, naming that document, before any other key of the file. A
-`version` that is missing, `null` or no integer is refused by the block.
+`version` is a whole number other than 2, naming that document, before any other key of the file.
+A `version` that is missing, `null` or no whole number is refused by the block.
 
 `revision` is the generation of the rules that turn the files into configs. It grows when the same
 data has to give a different result, for instance when what a document configures on a node passes

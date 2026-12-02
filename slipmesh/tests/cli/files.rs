@@ -164,15 +164,15 @@ fn fmt_rewrites_each_file_alone_and_none_where_one_is_refused() {
         key.expose()
     );
     let groups = "# by hand\nslipmesh: {kind: groups}\ncore: [node-a]\n";
-    let version_1 = "slipmesh: {kind: network}\nnodes: []\n";
+    let no_version = "slipmesh: {kind: network}\nnodes: []\n";
     let dir = Dir::holding(&[
         ("secrets.yaml", &secrets),
         ("groups.yaml", groups),
-        ("old.yaml", version_1),
+        ("invalid.yaml", no_version),
     ]);
-    let ran = dir.run(&["fmt", "secrets.yaml", "old.yaml", "groups.yaml"]);
+    let ran = dir.run(&["fmt", "secrets.yaml", "invalid.yaml", "groups.yaml"]);
     assert_eq!(ran.code, Some(1), "{}", ran.stdout);
-    assert!(ran.stderr.contains("old.yaml"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("invalid.yaml"), "{}", ran.stderr);
     assert_eq!(
         (dir.text("secrets.yaml"), dir.text("groups.yaml")),
         (secrets.clone(), groups.to_owned())

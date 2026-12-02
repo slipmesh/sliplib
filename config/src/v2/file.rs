@@ -474,7 +474,7 @@ fn body<T: DeserializeOwned>(document: &Document, place: &Place) -> Result<T, Er
     })
 }
 
-/// Before anything else, so a newer format is not refused for a key unknown here: every version,
+/// Before anything else, so another format is not refused for a key unknown here: every version,
 /// then every revision.
 fn generation(documents: &[Raw]) -> Result<(), Error> {
     let networks: Vec<(Place, &Value)> = documents
@@ -483,11 +483,9 @@ fn generation(documents: &[Raw]) -> Result<(), Error> {
         .filter(|(_, block)| block.get("kind").and_then(Value::as_str) == Some(NETWORK))
         .map(|(raw, block)| (raw.place(NETWORK), block))
         .collect();
-    let written =
-        |block: &Value, key: &str| block.get(key).filter(|value| !value.is_null()).cloned();
     for (place, block) in &networks {
-        // A missing one, or a number of another type, is left to the block, which refuses it.
-        let version = written(block, "version").and_then(|version| version.as_u64());
+        // Anything else is left to the block, which refuses it.
+        let version = block.get("version").and_then(Value::as_u64);
         if let Some(version) = version.filter(|&version| version != VERSION) {
             return Err(Error::OtherVersion {
                 place: place.clone(),
@@ -496,7 +494,7 @@ fn generation(documents: &[Raw]) -> Result<(), Error> {
         }
     }
     for (place, block) in &networks {
-        match written(block, "revision").and_then(|revision| revision.as_u64()) {
+        match block.get("revision").and_then(Value::as_u64) {
             Some(revision) if revision > REVISION => {
                 return Err(Error::NewerRevision {
                     place: place.clone(),
@@ -1469,9 +1467,11 @@ mod tests {
     #[test]
     fn a_value_of_a_block_that_does_not_fit_is_refused_by_its_key_and_line() {
         let wrong_version = network_edited("{kind: network, version: abc, revision: 1}", |_| ());
+        let null_version = network_edited("{kind: network, version: null, revision: 1}", |_| ());
         let network = network("{}");
         for (documents, key, written) in [
             ([wrong_version.as_str(), ""], "version", "version: abc"),
+            ([null_version.as_str(), ""], "version", "version: null"),
             (
                 [
                     network.as_str(),
@@ -1970,20 +1970,6 @@ mod tests {
             assert!(
                 matches!(&refusal, Error::OtherVersion { place, version: refused } if *place == Place::new(NETWORK, 1) && *refused == version),
                 "{version}: {refusal:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_network_document_without_a_version_is_refused_by_its_block() {
-        for block in [
-            "{kind: network, revision: 1}",
-            "{kind: network, version: null, revision: 1}",
-        ] {
-            let refusal = refusal(&[&network_edited(block, |_| {})]);
-            assert!(
-                matches!(&refusal, Error::Block { .. }),
-                "{block}: {refusal:?}"
             );
         }
     }
