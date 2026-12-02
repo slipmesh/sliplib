@@ -30,11 +30,10 @@ pub(crate) struct Peer {
     pub persistent_keepalive: AmneziaWireguardRange<u16>,
 }
 
-/// What `peer`, one of `iface`'s, is sent as its keepalive: what the interface's entry gives
-/// for it, as the module takes it. After that long a silence the peer is sent a packet, so that
-/// a NAT on the way keeps its mapping; `0` sends none.
-fn keepalive_to_send(iface: &InterfaceEntry, peer: &PeerEntry) -> AmneziaWireguardRange<u16> {
-    wire(iface.keepalive_of(peer))
+/// What `peer` is sent as its keepalive, as the module takes it. After that long a silence the
+/// peer is sent a packet, so that a NAT on the way keeps its mapping; unset or `0` sends none.
+fn keepalive_to_send(peer: &PeerEntry) -> AmneziaWireguardRange<u16> {
+    peer.persistent_keepalive.map(wire).unwrap_or_default()
 }
 
 /// `existing` as the kernel holds it, for a peer whose endpoint could not be resolved this pass.
@@ -324,7 +323,7 @@ pub async fn ensure_interface(
         // One peer's failed lookup must not hold up the others. It keeps its live state rather
         // than leaving `desired`: `diff_peers` would read it as removed and end its session over
         // what may be a passing resolver failure.
-        let keepalive = keepalive_to_send(iface, peer);
+        let keepalive = keepalive_to_send(peer);
         match resolve_peer(peer, keepalive).await {
             Ok(resolved) => desired.push(resolved),
             Err(e) => match held(&previous, &peer.public_key) {
@@ -355,7 +354,6 @@ pub async fn ensure_interface(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sliplib_config::awg::{NO_KEEPALIVE, OBFUSCATED_KEEPALIVE, PLAIN_KEEPALIVE};
     use sliplib_config::{Obfuscation, Range};
     use sliplib_secrets::wireguard::encode_key;
 
@@ -366,17 +364,17 @@ mod tests {
             public_key: public_key.to_string(),
             allowed_ips: allowed_ips.iter().map(|s| s.parse().unwrap()).collect(),
             endpoint: endpoint.map(str::to_string),
-            persistent_keepalive: wire(match endpoint {
-                Some(_) => PLAIN_KEEPALIVE,
-                None => NO_KEEPALIVE,
-            }),
+            persistent_keepalive: match endpoint {
+                Some(_) => wire(Range::from(25)),
+                None => AmneziaWireguardRange::default(),
+            },
         }
     }
 
     #[test]
     fn a_peer_is_replaced_where_it_differs_removed_where_undesired_and_otherwise_left() {
         let held = Peer {
-            persistent_keepalive: wire(OBFUSCATED_KEEPALIVE),
+            persistent_keepalive: wire(Range::new(20, 30).unwrap()),
             ..peer("k1", &["0.0.0.0/0"], Some("192.0.2.1:51820"))
         };
         let k1 = peer("k1", &["203.0.113.1/32"], None);
@@ -478,42 +476,27 @@ mod tests {
     }
 
     #[test]
-    fn a_peer_is_sent_what_its_interface_entry_gives_for_it() {
+    fn a_peer_is_sent_its_own_keepalive_and_none_without_one() {
         const DIALED: Option<&str> = Some("node-b.example.net:51820");
-        let plain = interface("mesh-a", Obfuscation::default());
-        let obfuscated = interface(
-            "mesh-a",
-            Obfuscation {
-                jc: Some(4),
-                ..Obfuscation::default()
-            },
-        );
         let with = |endpoint, own: Option<Range<u16>>| PeerEntry {
             persistent_keepalive: own,
             ..entry(endpoint)
         };
         let none = AmneziaWireguardRange::default();
-        for (iface, peer, sent) in [
+        for (peer, sent) in [
+            (with(DIALED, None), none),
             (
-                &plain,
-                with(DIALED, None),
-                AmneziaWireguardRange { lo: 25, hi: 25 },
-            ),
-            (
-                &obfuscated,
-                with(DIALED, None),
+                with(DIALED, Some(Range::new(20, 30).unwrap())),
                 AmneziaWireguardRange { lo: 20, hi: 30 },
             ),
+            (with(DIALED, Some(Range::from(0))), none),
+            (with(None, None), none),
             (
-                &obfuscated,
-                with(DIALED, Some(Range::from(7))),
+                with(None, Some(Range::from(7))),
                 AmneziaWireguardRange { lo: 7, hi: 7 },
             ),
-            (&plain, with(DIALED, Some(Range::from(0))), none),
-            (&obfuscated, with(None, None), none),
-            (&plain, with(None, Some(Range::from(7))), none),
         ] {
-            assert_eq!(keepalive_to_send(iface, &peer), sent, "{peer:?}");
+            assert_eq!(keepalive_to_send(&peer), sent, "{peer:?}");
         }
     }
 
@@ -595,7 +578,7 @@ mod tests {
             ..peer("k1", &["0.0.0.0/0"], Some("192.0.2.1:51820"))
         };
         assert_eq!(
-            last_known_good(&held, wire(PLAIN_KEEPALIVE)),
+            last_known_good(&held, wire(Range::from(25))),
             peer("k1", &["0.0.0.0/0"], Some("192.0.2.1:51820"))
         );
     }

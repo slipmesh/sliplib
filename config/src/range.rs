@@ -98,7 +98,7 @@ impl<T: End> Range<T> {
 
 impl Range<u16> {
     /// A reversed one does not compile.
-    pub(crate) const fn constant(lo: u16, hi: u16) -> Self {
+    pub const fn constant(lo: u16, hi: u16) -> Self {
         assert!(lo <= hi);
         Self { lo, hi }
     }

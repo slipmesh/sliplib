@@ -107,7 +107,7 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
             .routing
             .announce
             .iter()
-            .map(|&net| AnnounceEntry { net, label: None })
+            .map(|&net| AnnounceEntry { net })
             .collect(),
     }
 }
@@ -189,11 +189,23 @@ fn mesh_interfaces_for(
     Ok(out)
 }
 
-/// What the daemon sends `peer` of `interface`, written out; none to a peer it does not dial.
+/// Of a dialed peer whose link sets none, on a plain interface: what WireGuard's tools suggest
+/// behind NAT.
+pub const PLAIN_KEEPALIVE: Range<u16> = Range::constant(25, 25);
+
+/// On an obfuscated interface: drawn anew at every timer, so they are no clock to tell it by.
+pub const OBFUSCATED_KEEPALIVE: Range<u16> = Range::constant(20, 30);
+
+/// None to a peer nobody dials; else the link's, or the default of the interface's kind.
 fn resolved_keepalive(interface: &InterfaceEntry, peer: &PeerEntry) -> Option<Range<u16>> {
-    peer.endpoint
-        .is_some()
-        .then(|| interface.keepalive_of(peer))
+    peer.endpoint.is_some().then(|| {
+        peer.persistent_keepalive
+            .unwrap_or(if interface.is_plain() {
+                PLAIN_KEEPALIVE
+            } else {
+                OBFUSCATED_KEEPALIVE
+            })
+    })
 }
 
 pub(crate) fn render_awg_config(
@@ -539,8 +551,57 @@ mod tests {
     }
 
     #[test]
-    fn a_dialed_peer_on_a_link_that_sets_none_gets_what_the_daemon_gives_its_type() {
-        use sliplib_config::awg::{OBFUSCATED_KEEPALIVE, PLAIN_KEEPALIVE};
+    fn a_dialed_peer_gets_its_links_keepalive_or_its_interfaces_kind_and_one_nobody_dials_none() {
+        let interface = |obfuscation| InterfaceEntry {
+            name: "mesh-b".to_owned(),
+            listen_port: 51820,
+            addresses: vec![],
+            private_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+            obfuscation,
+            mtu: None,
+            peers: vec![],
+        };
+        let plain = interface(Obfuscation::default());
+        // Any field obfuscates, none in particular.
+        let by_jc = interface(Obfuscation {
+            jc: Some(4),
+            ..Obfuscation::default()
+        });
+        let by_trailers = interface(Obfuscation {
+            random_trailers: Some(false),
+            ..Obfuscation::default()
+        });
+        let peer = |endpoint: Option<&str>, own| PeerEntry {
+            public_key: "k".to_owned(),
+            name: None,
+            endpoint: endpoint.map(str::to_owned),
+            allowed_ips: None,
+            persistent_keepalive: own,
+        };
+        let dialed = Some("192.0.2.1:51820");
+        for (interface, peer, written) in [
+            (&plain, peer(dialed, None), Some(PLAIN_KEEPALIVE)),
+            (&by_jc, peer(dialed, None), Some(OBFUSCATED_KEEPALIVE)),
+            (&by_trailers, peer(dialed, None), Some(OBFUSCATED_KEEPALIVE)),
+            (
+                &by_jc,
+                peer(dialed, Some(Range::from(7))),
+                Some(Range::from(7)),
+            ),
+            (
+                &plain,
+                peer(dialed, Some(Range::from(0))),
+                Some(Range::from(0)),
+            ),
+            (&plain, peer(None, None), None),
+            (&by_jc, peer(None, Some(Range::from(7))), None),
+        ] {
+            assert_eq!(resolved_keepalive(interface, &peer), written, "{peer:?}");
+        }
+    }
+
+    #[test]
+    fn a_dialed_peer_on_a_link_that_sets_none_gets_the_default_of_its_type() {
         let network = example("{}");
         assert_eq!(
             peer_keepalive(&network, "node-a", "node-b"),
@@ -654,7 +715,7 @@ mod tests {
         assert_eq!(interface.obfuscation, Obfuscation::default());
         assert_eq!(
             interface.peers[0].persistent_keepalive,
-            Some(sliplib_config::awg::PLAIN_KEEPALIVE)
+            Some(PLAIN_KEEPALIVE)
         );
     }
 
@@ -756,10 +817,6 @@ mod tests {
                 .map(|entry| entry.net.0.to_string())
                 .collect();
             assert_eq!(announced, announce, "{node}");
-            assert!(
-                router.announce.iter().all(|entry| entry.label.is_none()),
-                "{node}"
-            );
         }
     }
 }
