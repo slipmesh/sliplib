@@ -476,14 +476,12 @@ routing:
 A class takes any [name](#names). On `talos` a node is told each class's number as the annotation
 `slipmesh.net/route_proto_id.<name>` and its table as `slipmesh.net/route_table.<name>`, the number
 or `main`, for whatever installs that class's routes there; without the class there are no such
-annotations. Refused, over all classes together: two classes with the same
-number; `0` to `4`, the kernel's own; `200`, which the routes to the clients of roadwarriors pools
-carry. A `table` of `0`, `253`, `254` or `255` is refused too: the kernel keeps those for itself,
-`254` being `main`, which a class without the key gets.
+annotations. Refused, over all classes together: two classes with the same number; `0` to `4`,
+the kernel's own. A `table` of `0`, `253`, `254` or `255` is refused too: the kernel keeps those
+for itself, `254` being `main`, which a class without the key gets.
 
-**Planned:** the roadwarriors agent, installing the routes to the clients of its pools under the
-class `roadwarriors`. The router's reference template learns those routes at `151` alone, whatever
-the class says, so the class takes that number.
+The roadwarriors agent installs the routes to its clients under the class `roadwarriors`, and the
+router's reference template learns them by that class's number.
 
 **Planned:** the router carrying a class's routes over the mesh to the other nodes, telling them
 from its other kernel routes by the number, into the class's `table`.

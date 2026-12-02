@@ -141,8 +141,6 @@ pub struct RouterConfig {
     pub learn: Vec<Prefix4>,
     #[serde(default)]
     pub announce: Vec<AnnounceEntry>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bypass: Option<BypassConfig>,
 }
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
@@ -212,47 +210,6 @@ pub struct AnnounceEntry {
     pub label: Option<String>,
 }
 
-#[derive(Deserialize, Serialize, Debug, PartialEq)]
-pub struct BypassConfig {
-    #[serde(default = "default_bypass_refresh_interval_secs")]
-    pub refresh_interval_secs: u64,
-    pub include: Vec<BypassSourceEntry>,
-    #[serde(default)]
-    pub exclude: Vec<BypassSourceEntry>,
-}
-
-pub const DEFAULT_BYPASS_REFRESH_INTERVAL_SECS: u64 = 24 * 60 * 60;
-
-fn default_bypass_refresh_interval_secs() -> u64 {
-    DEFAULT_BYPASS_REFRESH_INTERVAL_SECS
-}
-
-/// Resolved by the daemon: `asn` and `geoip` through RIPEstat, `literal` as written, `dns` by its A
-/// records.
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
-pub struct BypassSourceEntry {
-    /// `asn`, `literal`, `geoip` or `dns`, checked by [`validate`].
-    pub kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asns: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prefixes: Option<Vec<LabeledPrefix>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub country: Option<String>,
-    /// `dns` only; the list shares `label`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hostnames: Option<Vec<String>>,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
-pub struct LabeledPrefix {
-    pub net: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-}
-
 /// What the daemon would refuse, or fail on once running.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -267,25 +224,8 @@ pub enum Invalid {
     EmptyPeerName,
     #[error("bgp_peers: duplicate name {0:?}")]
     DuplicatePeer(String),
-    #[error("bypass.refresh_interval_secs must be greater than 0")]
-    BypassRefreshZero,
-    #[error("literal bypass source requires `prefixes`")]
-    LiteralWithoutPrefixes,
-    #[error("bypass: invalid literal prefix {net:?}: {error}")]
-    LiteralPrefix {
-        net: String,
-        error: sliplib_net::ParseError,
-    },
-    #[error("{kind} bypass source requires `{field}`")]
-    SourceLacks {
-        kind: &'static str,
-        field: &'static str,
-    },
-    #[error("unknown bypass source kind: {0:?}")]
-    UnknownSourceKind(String),
 }
 
-/// No I/O: a `literal` source's prefixes are checked, the others' only once resolved.
 pub fn validate(cfg: &RouterConfig) -> Result<(), Invalid> {
     // RFC 7607: BIRD would refuse it only when a session starts. Private-use numbers are taken.
     if cfg.bgp_as == 0 {
@@ -311,47 +251,6 @@ pub fn validate(cfg: &RouterConfig) -> Result<(), Invalid> {
         }
     }
 
-    if let Some(bypass) = &cfg.bypass {
-        // `tokio::time::interval` panics on a zero period.
-        if bypass.refresh_interval_secs == 0 {
-            return Err(Invalid::BypassRefreshZero);
-        }
-        for entry in bypass.include.iter().chain(bypass.exclude.iter()) {
-            validate_bypass_entry(entry)?;
-        }
-    }
-
-    Ok(())
-}
-
-fn validate_bypass_entry(entry: &BypassSourceEntry) -> Result<(), Invalid> {
-    let lacks = |kind, field| Invalid::SourceLacks { kind, field };
-    match entry.kind.as_str() {
-        "literal" => {
-            let prefixes = entry
-                .prefixes
-                .as_ref()
-                .ok_or(Invalid::LiteralWithoutPrefixes)?;
-            for p in prefixes {
-                sliplib_net::parse_ipv4(&p.net).map_err(|error| Invalid::LiteralPrefix {
-                    net: p.net.clone(),
-                    error,
-                })?;
-            }
-        }
-        "asn" => {
-            entry.label.as_ref().ok_or(lacks("asn", "label"))?;
-            entry.asns.as_ref().ok_or(lacks("asn", "asns"))?;
-        }
-        "dns" => {
-            entry.label.as_ref().ok_or(lacks("dns", "label"))?;
-            entry.hostnames.as_ref().ok_or(lacks("dns", "hostnames"))?;
-        }
-        "geoip" => {
-            entry.country.as_ref().ok_or(lacks("geoip", "country"))?;
-        }
-        other => return Err(Invalid::UnknownSourceKind(other.to_owned())),
-    }
     Ok(())
 }
 
@@ -379,24 +278,7 @@ bgp_as: 64496
         fn with_bfd(setting: &str) -> RouterConfig {
             sliplib_yaml::from_str(&format!("{}bfd:\n  {setting}: 0\n", minimal_yaml())).unwrap()
         }
-        fn bypass_of(refresh_interval_secs: u64, kinds: &[&str]) -> Option<BypassConfig> {
-            Some(BypassConfig {
-                refresh_interval_secs,
-                include: kinds
-                    .iter()
-                    .map(|kind| BypassSourceEntry {
-                        kind: (*kind).to_string(),
-                        label: None,
-                        asns: None,
-                        prefixes: None,
-                        country: None,
-                        hostnames: None,
-                    })
-                    .collect(),
-                exclude: vec![],
-            })
-        }
-        let cases: [(&str, RouterConfig, IsTheRefusal); 8] = [
+        let cases: [(&str, RouterConfig, IsTheRefusal); 5] = [
             ("bfd.min_rx_ms: 0", with_bfd("min_rx_ms"), |refused| {
                 matches!(refused, Invalid::BfdIntervalZero)
             }),
@@ -418,28 +300,9 @@ bgp_as: 64496
                 }),
                 |refused| matches!(refused, Invalid::DuplicatePeer(name) if name == "east"),
             ),
-            (
-                "a bypass source of kind bogus",
-                with(|cfg| {
-                    cfg.bypass = bypass_of(default_bypass_refresh_interval_secs(), &["bogus"]);
-                }),
-                |refused| matches!(refused, Invalid::UnknownSourceKind(kind) if kind == "bogus"),
-            ),
             ("bgp_as: 0", with(|cfg| cfg.bgp_as = 0), |refused| {
                 matches!(refused, Invalid::BgpAsZero)
             }),
-            (
-                "bypass.refresh_interval_secs: 0",
-                with(|cfg| cfg.bypass = bypass_of(0, &[])),
-                |refused| matches!(refused, Invalid::BypassRefreshZero),
-            ),
-            (
-                "a literal bypass source without prefixes",
-                with(|cfg| {
-                    cfg.bypass = bypass_of(default_bypass_refresh_interval_secs(), &["literal"]);
-                }),
-                |refused| matches!(refused, Invalid::LiteralWithoutPrefixes),
-            ),
         ];
         for (case, cfg, is_the_refusal) in cases {
             let refused = validate(&cfg).expect_err(case);
@@ -466,34 +329,10 @@ announce:
   - net: "203.0.113.192/26"
     label: "k8s-services"
   - net: "203.0.113.128/26"
-bypass:
-  refresh_interval_secs: 3600
-  include:
-    - kind: asn
-      label: "some vendor"
-      asns: ["AS64511"]
-    - kind: geoip
-      country: ZZ
-    - kind: dns
-      label: "some names"
-      hostnames: ["example.com"]
-  exclude:
-    - kind: literal
-      prefixes: [{net: "192.0.2.0/24", label: "documentation"}, {net: "198.51.100.0/24"}]
 "#;
         let cfg: RouterConfig = sliplib_yaml::from_str(yaml).unwrap();
         validate(&cfg).unwrap();
         assert_eq!(cfg.bgp_peers.len(), 2);
-        let bypass = cfg.bypass.as_ref().unwrap();
-        assert_eq!(bypass.refresh_interval_secs, 3600);
-        assert_eq!(bypass.include[1].country.as_deref(), Some("ZZ"));
-        assert_eq!(bypass.include[2].label.as_deref(), Some("some names"));
-        assert_eq!(
-            bypass.include[2].hostnames,
-            Some(vec!["example.com".to_owned()])
-        );
-        let excluded = &bypass.exclude[0].prefixes.as_ref().unwrap()[0];
-        assert_eq!(excluded.label.as_deref(), Some("documentation"));
         let direct: Vec<&str> = cfg
             .direct_interfaces
             .iter()
@@ -508,11 +347,10 @@ bypass:
     }
 
     #[test]
-    fn a_config_without_bfd_and_bypass_is_written_without_their_keys() {
+    fn a_config_without_bfd_is_written_without_its_key() {
         let cfg: RouterConfig = sliplib_yaml::from_str(minimal_yaml()).unwrap();
         let written = sliplib_yaml::to_value(&cfg).unwrap();
         assert_eq!(written.get("bfd"), None);
-        assert_eq!(written.get("bypass"), None);
     }
 
     fn with_loopbacks(list: &str) -> Result<RouterConfig, String> {
@@ -664,10 +502,9 @@ bypass:
     }
 
     #[test]
-    fn bfd_settings_and_a_bypass_interval_left_out_take_the_defaults() {
-        let yaml = format!("{}bfd: {{}}\nbypass:\n  include: []\n", minimal_yaml());
+    fn bfd_settings_left_out_take_the_defaults() {
+        let yaml = format!("{}bfd: {{}}\n", minimal_yaml());
         let cfg: RouterConfig = sliplib_yaml::from_str(&yaml).unwrap();
         assert_eq!(cfg.bfd, Some(BfdSettings::default()));
-        assert_eq!(cfg.bypass.unwrap().refresh_interval_secs, 86_400);
     }
 }
