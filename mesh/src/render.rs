@@ -109,7 +109,6 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
             .iter()
             .map(|&net| AnnounceEntry { net, label: None })
             .collect(),
-        bypass: None,
     }
 }
 
@@ -732,7 +731,6 @@ mod tests {
                 multiplier: 5
             })
         );
-        assert_eq!(router.bypass, None);
         for (node, direct, learn, announce) in [
             (
                 "node-a",

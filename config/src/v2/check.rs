@@ -14,9 +14,6 @@ const KERNEL_PROTOCOLS: std::ops::RangeInclusive<u8> = 0..=4;
 /// The kernel's own: unspecified, `default`, `main` and `local`.
 const KERNEL_TABLES: [u8; 4] = [0, 253, 254, 255];
 
-/// The routes to pool clients'.
-const POOL_PROTOCOL: u8 = 200;
-
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Invalid {
@@ -88,10 +85,6 @@ pub enum Invalid {
         "the route class {class:?} has `protocol` {protocol}, one of 0 to 4, which are the kernel's own - give it another number"
     )]
     KernelProtocol { class: ClassName, protocol: u8 },
-    #[error(
-        "the route class {class:?} has `protocol` {POOL_PROTOCOL}, which the routes to the clients of roadwarriors pools carry - give it another number"
-    )]
-    PoolProtocol { class: ClassName },
     #[error(
         "the route classes {first:?} and {second:?} both have `protocol` {protocol} - give each class its own number"
     )]
@@ -298,11 +291,6 @@ fn classes(classes: &Map<ClassName, Class>) -> Result<(), Invalid> {
             return Err(Invalid::KernelProtocol {
                 class: name.clone(),
                 protocol,
-            });
-        }
-        if protocol == POOL_PROTOCOL {
-            return Err(Invalid::PoolProtocol {
-                class: name.clone(),
             });
         }
         if let Some(first) = numbers.insert(protocol, name) {
@@ -523,7 +511,7 @@ mod tests {
     }
 
     #[test]
-    fn a_class_takes_no_number_of_the_kernel_of_the_pools_routes_or_of_another_class() {
+    fn a_class_takes_no_number_of_the_kernel_or_of_another_class() {
         let of_the_kernel = |protocol| {
             Err(Invalid::KernelProtocol {
                 class: class("egress"),
@@ -534,15 +522,6 @@ mod tests {
             ("egress", 0, of_the_kernel(0)),
             ("egress", 4, of_the_kernel(4)),
             ("egress", 5, Ok(())),
-            ("egress", 199, Ok(())),
-            (
-                "egress",
-                200,
-                Err(Invalid::PoolProtocol {
-                    class: class("egress"),
-                }),
-            ),
-            ("egress", 201, Ok(())),
             (
                 "transit",
                 152,
