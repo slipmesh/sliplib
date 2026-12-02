@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.32.0] - 2026-12-02
+
+### Breaking changes 💥
+
+- Refuse an awg interface outside the interface prefix (#135)
+- Drop the router's bypass and the pool route protocol (#136)
+- Refuse every other format version alike (#137)
+- Drop the endpoint annotation's name (#139)
+- Let the daemon configs carry every value written out (#140)
+
 ## [0.31.0] - 2026-11-30
 
 ### Breaking changes 💥
