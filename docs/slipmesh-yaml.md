@@ -1149,8 +1149,7 @@ documentation.
 
 On `talos` the generator tells a node these values as annotations under `slipmesh.net/`:
 `interface_prefix.mesh`; `route_proto_id.<name>` and `route_table.<name>` for each route class;
-`endpoint`, the address or host name under the node's `endpoint`, none for a node without one; and
-`mesh_mtu`, the MTU of the mesh as computed.
+and `mesh_mtu`, the MTU of the mesh as computed.
 
 ## Example
 
