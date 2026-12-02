@@ -23,8 +23,7 @@ The crates and the tool are one workspace with one version and one tag.
 `slipmesh` is the one tool that writes into the files of `slipmesh.yaml`; the tools that configure
 a node only read them. It takes each file as plain text: a file kept encrypted is decrypted by
 whatever runs the tool. It reads [format version 2](docs/slipmesh-yaml.md), in one file or
-[several](docs/slipmesh-yaml.md#several-files), and refuses a file of version 1, which [the
-conversion document](docs/slipmesh-yaml-v1-to-v2.md#converting-a-file-by-hand) turns into version 2.
+[several](docs/slipmesh-yaml.md#several-files).
 
 ```bash
 slipmesh check --in mesh.yaml secrets.yaml talos.yaml

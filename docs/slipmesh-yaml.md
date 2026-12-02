@@ -3,14 +3,11 @@
 `slipmesh.yaml` describes one slipmesh network: its nodes, the links between them and the routing
 over those links. It is the single source: every tool that configures a node reads it itself, and
 none reads what another tool produced. What runs over the mesh - access for clients from outside,
-its rules, which traffic leaves through which node - is described where it runs; [What leaves the
-file](slipmesh-yaml-v1-to-v2.md#what-leaves-the-file) says where the two such parts of version 1 go.
+its rules, which traffic leaves through which node - is described where it runs.
 
 This is the specification of the format. A part no tool serves yet is marked **Planned** where it
-will stand, as [Planned](#planned) explains. sliplib v0.19 and the releases before it read version
-1, which [Differences from version 1](slipmesh-yaml-v1-to-v2.md#differences-from-version-1) starts
-from; from v0.20.0 on, the tools read version 2 alone. What this document says a tool does, a tool
-built on the sliplib release that holds this text does.
+will stand, as [Planned](#planned) explains. What this document says a tool does, a tool built on
+the sliplib release that holds this text does.
 
 ## The files
 
@@ -144,11 +141,9 @@ slipmesh:
 ```
 
 `version` is the syntax of the format as a whole, 2 in this document. It changes only when the
-syntax is replaced, which means converting every file. A `network` document without `version` is
-version 1, which [Converting a file by hand](slipmesh-yaml-v1-to-v2.md#converting-a-file-by-hand)
-turns into version 2. A tool refuses it, and a `version` that is an integer below 2 or `null`,
-naming that document and pointing at that conversion. A `version` that is no integer is refused by
-the block as a value of the wrong type.
+syntax is replaced, which means converting every file. A tool refuses a `network` document whose
+`version` is a whole number other than 2, naming that document, before any other key of the file.
+A `version` that is missing, `null` or no whole number is refused by the block.
 
 `revision` is the generation of the rules that turn the files into configs. It grows when the same
 data has to give a different result, for instance when what a document configures on a node passes

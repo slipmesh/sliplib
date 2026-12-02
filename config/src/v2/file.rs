@@ -120,13 +120,9 @@ pub enum Error {
         source: Box<Error>,
     },
     #[error(
-        "{place} has no `version`, or one below {VERSION}, so the files are of format version 1, which this release does not read - convert them to version {VERSION} as `docs/slipmesh-yaml-v1-to-v2.md` of sliplib says under \"Converting a file by hand\""
+        "{place} has `version: {version}`, and this tool reads format version {VERSION} alone - use a tool that reads version {version}"
     )]
-    VersionOne { place: Place },
-    #[error(
-        "{place} has `version: {version}`, and this tool reads format version {VERSION} - a newer format needs a newer tool"
-    )]
-    NewerVersion { place: Place, version: u64 },
+    OtherVersion { place: Place, version: u64 },
     #[error(
         "{place} is of revision {revision}, and this tool is built for revision {REVISION} - update the tool"
     )]
@@ -478,7 +474,7 @@ fn body<T: DeserializeOwned>(document: &Document, place: &Place) -> Result<T, Er
     })
 }
 
-/// Before anything else, so a newer format is not refused for a key unknown here: every version,
+/// Before anything else, so another format is not refused for a key unknown here: every version,
 /// then every revision.
 fn generation(documents: &[Raw]) -> Result<(), Error> {
     let networks: Vec<(Place, &Value)> = documents
@@ -487,32 +483,18 @@ fn generation(documents: &[Raw]) -> Result<(), Error> {
         .filter(|(_, block)| block.get("kind").and_then(Value::as_str) == Some(NETWORK))
         .map(|(raw, block)| (raw.place(NETWORK), block))
         .collect();
-    let written =
-        |block: &Value, key: &str| block.get(key).filter(|value| !value.is_null()).cloned();
     for (place, block) in &networks {
-        // A number of another type is left to the block, which refuses it.
-        match written(block, "version").map(|version| version.as_u64()) {
-            None => {
-                return Err(Error::VersionOne {
-                    place: place.clone(),
-                });
-            }
-            Some(Some(version)) if version < VERSION => {
-                return Err(Error::VersionOne {
-                    place: place.clone(),
-                });
-            }
-            Some(Some(version)) if version > VERSION => {
-                return Err(Error::NewerVersion {
-                    place: place.clone(),
-                    version,
-                });
-            }
-            Some(_) => {}
+        // Anything else is left to the block, which refuses it.
+        let version = block.get("version").and_then(Value::as_u64);
+        if let Some(version) = version.filter(|&version| version != VERSION) {
+            return Err(Error::OtherVersion {
+                place: place.clone(),
+                version,
+            });
         }
     }
     for (place, block) in &networks {
-        match written(block, "revision").and_then(|revision| revision.as_u64()) {
+        match block.get("revision").and_then(Value::as_u64) {
             Some(revision) if revision > REVISION => {
                 return Err(Error::NewerRevision {
                     place: place.clone(),
@@ -1485,9 +1467,11 @@ mod tests {
     #[test]
     fn a_value_of_a_block_that_does_not_fit_is_refused_by_its_key_and_line() {
         let wrong_version = network_edited("{kind: network, version: abc, revision: 1}", |_| ());
+        let null_version = network_edited("{kind: network, version: null, revision: 1}", |_| ());
         let network = network("{}");
         for (documents, key, written) in [
             ([wrong_version.as_str(), ""], "version", "version: abc"),
+            ([null_version.as_str(), ""], "version", "version: null"),
             (
                 [
                     network.as_str(),
@@ -1650,10 +1634,11 @@ mod tests {
         let secrets = Sources::parse(&layer("{nodes: {node-a: {wireguard: {}}}}")).unwrap();
         check_blocks(&secrets).unwrap();
         assert!(File::read(&secrets).is_err());
-        let version_one = Sources::parse("slipmesh: {kind: network}\n").unwrap();
+        let other_version =
+            Sources::parse("slipmesh: {kind: network, version: 1, revision: 1}\n").unwrap();
         assert!(matches!(
-            check_blocks(&version_one),
-            Err(Error::VersionOne { .. })
+            check_blocks(&other_version),
+            Err(Error::OtherVersion { version: 1, .. })
         ));
         let blockless = Sources::parse("nodes: {}\n").unwrap();
         assert!(matches!(
@@ -1902,7 +1887,7 @@ mod tests {
         .unwrap();
         let refusal = File::open(&[&older, &newer]).unwrap_err();
         assert!(
-            matches!(&refusal, Error::NewerVersion { place, version: 3 } if place.start().file() == Some(newer.as_path())),
+            matches!(&refusal, Error::OtherVersion { place, version: 3 } if place.start().file() == Some(newer.as_path())),
             "{refusal:?}"
         );
         assert!(
@@ -1976,37 +1961,15 @@ mod tests {
 
     #[test]
     fn another_version_is_refused_before_a_key_this_one_does_not_know() {
-        let newer = network_edited(
-            "{kind: network, version: 3, revision: 1, layers: 2}",
-            |_| {},
-        );
-        let refusal = refusal(&[&newer]);
-        assert!(
-            matches!(&refusal, Error::NewerVersion { place, version: 3 } if *place == Place::new(NETWORK, 1)),
-            "{refusal:?}"
-        );
-    }
-
-    #[test]
-    fn a_network_document_without_a_version_or_below_2_is_of_version_1() {
-        let v1 = "# version 1\n\nslipmesh: {kind: network}\ncluster:\n  bgp_as: 64500\n  \
-            loopback_networks: {ipv4: 198.51.100.0/25, ipv6: '3fff:0:0:1::/64'}\nnodes:\n  - \
-            {name: node-a, node_id: 0.0.0.1}\n";
-        let of_v1 = File::parse(v1).expect_err("version 1 reads");
-        assert!(
-            matches!(&of_v1, Error::VersionOne { place } if *place == Place::new(NETWORK, 3)),
-            "{of_v1:?}"
-        );
-        for block in [
-            "{kind: network, revision: 1}",
-            "{kind: network, version: null, revision: 1}",
-            "{kind: network, version: 0, revision: 1}",
-            "{kind: network, version: 1, revision: 1}",
-        ] {
-            let refusal = refusal(&[&network_edited(block, |_| {})]);
+        for version in [0, 1, 3] {
+            let other = network_edited(
+                &format!("{{kind: network, version: {version}, revision: 1, layers: 2}}"),
+                |_| {},
+            );
+            let refusal = refusal(&[&other]);
             assert!(
-                matches!(&refusal, Error::VersionOne { place } if *place == Place::new(NETWORK, 1)),
-                "{block}: {refusal:?}"
+                matches!(&refusal, Error::OtherVersion { place, version: refused } if *place == Place::new(NETWORK, 1) && *refused == version),
+                "{version}: {refusal:?}"
             );
         }
     }
