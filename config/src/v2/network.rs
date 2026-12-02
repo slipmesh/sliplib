@@ -71,7 +71,7 @@ pub struct Bgp {
 
 // BIRD's defaults call a session dead after ~500 ms, too short over long tunnels where a stall is
 // normal and a flap costs more than slow convergence. 300 ms, multiplier 5: ~1.5 s, against
-// OSPF's 40 s. A zero fails to compile: `unwrap` runs with the constant.
+// OSPF's 40 s.
 const DEFAULT_MIN_RX_MS: NonZeroU32 = NonZeroU32::new(300).unwrap();
 const DEFAULT_MIN_TX_MS: NonZeroU32 = NonZeroU32::new(300).unwrap();
 const DEFAULT_MULTIPLIER: NonZeroU8 = NonZeroU8::new(5).unwrap();

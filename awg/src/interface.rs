@@ -357,8 +357,7 @@ mod tests {
     use sliplib_config::{Obfuscation, Range};
     use sliplib_secrets::wireguard::encode_key;
 
-    /// A peer as the kernel holds it on an interface that sets nothing of the obfuscation: 25 if
-    /// it is dialed, none if it is only waited for.
+    /// A peer as the kernel holds it; the fixture gives one with an endpoint a keepalive of 25.
     fn peer(public_key: &str, allowed_ips: &[&str], endpoint: Option<&str>) -> Peer {
         Peer {
             public_key: public_key.to_string(),

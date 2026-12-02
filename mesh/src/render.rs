@@ -164,7 +164,13 @@ fn mesh_interfaces_for(
             addresses.push(Prefix(IpAddr::V4(tunnel_v4).into()));
         }
 
-        let mut interface = InterfaceEntry {
+        let endpoint = peer_node
+            .underlay()
+            .and_then(|underlay| underlay.endpoint.as_ref())
+            .map(|endpoint| addressing::endpoint(endpoint.host(), port));
+        let persistent_keepalive = endpoint.is_some().then(|| keepalive_of(&link.kind));
+
+        let interface = InterfaceEntry {
             name: format!("{}{peer_name}", mesh.interface_prefix()),
             listen_port: port,
             addresses,
@@ -174,37 +180,27 @@ fn mesh_interfaces_for(
             peers: vec![PeerEntry {
                 public_key: peer_private_key.public_key().map_err(key_of(peer_name))?,
                 name: Some(peer_name.to_owned()),
-                endpoint: peer_node
-                    .underlay()
-                    .and_then(|underlay| underlay.endpoint.as_ref())
-                    .map(|endpoint| addressing::endpoint(endpoint.host(), port)),
+                endpoint,
                 allowed_ips: None,
-                persistent_keepalive: link.kind.persistent_keepalive(),
+                persistent_keepalive,
             }],
         };
-        interface.peers[0].persistent_keepalive =
-            resolved_keepalive(&interface, &interface.peers[0]);
         out.push(interface);
     }
     Ok(out)
 }
 
-/// Of a dialed peer whose link sets none, on a plain interface: what WireGuard's tools suggest
-/// behind NAT.
-pub const PLAIN_KEEPALIVE: Range<u16> = Range::constant(25, 25);
+/// On a `wireguard` link that sets none: what WireGuard's tools suggest behind NAT.
+const PLAIN_KEEPALIVE: Range<u16> = Range::constant(25, 25);
 
-/// On an obfuscated interface: drawn anew at every timer, so they are no clock to tell it by.
-pub const OBFUSCATED_KEEPALIVE: Range<u16> = Range::constant(20, 30);
+/// On `amneziawg`: drawn anew at every timer, so they are no clock to tell it by.
+const OBFUSCATED_KEEPALIVE: Range<u16> = Range::constant(20, 30);
 
-/// None to a peer nobody dials; else the link's, or the default of the interface's kind.
-fn resolved_keepalive(interface: &InterfaceEntry, peer: &PeerEntry) -> Option<Range<u16>> {
-    peer.endpoint.is_some().then(|| {
-        peer.persistent_keepalive
-            .unwrap_or(if interface.is_plain() {
-                PLAIN_KEEPALIVE
-            } else {
-                OBFUSCATED_KEEPALIVE
-            })
+/// The link's own, or the default of its type.
+fn keepalive_of(kind: &LinkKind) -> Range<u16> {
+    kind.persistent_keepalive().unwrap_or(match kind {
+        LinkKind::Wireguard(_) => PLAIN_KEEPALIVE,
+        LinkKind::Amneziawg(_) => OBFUSCATED_KEEPALIVE,
     })
 }
 
@@ -548,56 +544,6 @@ mod tests {
             Some(Range::new(15, 20).unwrap())
         );
         assert_eq!(peer_keepalive(&network, "node-a", "node-c"), None);
-    }
-
-    #[test]
-    fn a_dialed_peer_gets_its_links_keepalive_or_its_interfaces_kind_and_one_nobody_dials_none() {
-        let interface = |obfuscation| InterfaceEntry {
-            name: "mesh-b".to_owned(),
-            listen_port: 51820,
-            addresses: vec![],
-            private_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
-            obfuscation,
-            mtu: None,
-            peers: vec![],
-        };
-        let plain = interface(Obfuscation::default());
-        // Any field obfuscates, none in particular.
-        let by_jc = interface(Obfuscation {
-            jc: Some(4),
-            ..Obfuscation::default()
-        });
-        let by_trailers = interface(Obfuscation {
-            random_trailers: Some(false),
-            ..Obfuscation::default()
-        });
-        let peer = |endpoint: Option<&str>, own| PeerEntry {
-            public_key: "k".to_owned(),
-            name: None,
-            endpoint: endpoint.map(str::to_owned),
-            allowed_ips: None,
-            persistent_keepalive: own,
-        };
-        let dialed = Some("192.0.2.1:51820");
-        for (interface, peer, written) in [
-            (&plain, peer(dialed, None), Some(PLAIN_KEEPALIVE)),
-            (&by_jc, peer(dialed, None), Some(OBFUSCATED_KEEPALIVE)),
-            (&by_trailers, peer(dialed, None), Some(OBFUSCATED_KEEPALIVE)),
-            (
-                &by_jc,
-                peer(dialed, Some(Range::from(7))),
-                Some(Range::from(7)),
-            ),
-            (
-                &plain,
-                peer(dialed, Some(Range::from(0))),
-                Some(Range::from(0)),
-            ),
-            (&plain, peer(None, None), None),
-            (&by_jc, peer(None, Some(Range::from(7))), None),
-        ] {
-            assert_eq!(resolved_keepalive(interface, &peer), written, "{peer:?}");
-        }
     }
 
     #[test]

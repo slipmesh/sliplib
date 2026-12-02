@@ -60,13 +60,6 @@ impl PeerEntry {
     }
 }
 
-impl InterfaceEntry {
-    /// No field of the obfuscation set.
-    pub fn is_plain(&self) -> bool {
-        self.obfuscation == Obfuscation::default()
-    }
-}
-
 /// What the daemon would refuse, or fail on while converging the node.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
