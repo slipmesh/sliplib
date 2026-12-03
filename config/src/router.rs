@@ -29,13 +29,6 @@ pub struct OspfSettings {
 /// The interface that carries the node's loopbacks: OSPF runs on it as a stub, with no BFD.
 pub const ROUTER_LOOPBACK: &str = "router-lo";
 
-/// The loopback interface and every address it holds, applied as written.
-#[derive(Deserialize, Serialize, Debug, PartialEq, Clone)]
-pub struct RouterLoopback {
-    pub interface: String,
-    pub addresses: Vec<Prefix>,
-}
-
 /// An interface name, or a prefix and `*`: what BIRD's `interface` clause and RouterOS's interface
 /// names both match alike.
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
@@ -113,7 +106,8 @@ pub struct RouterConfig {
     pub node: NodeIdentity,
     pub bgp_as: u32,
     pub bgp_peers: Vec<BgpPeerEntry>,
-    pub loopback: RouterLoopback,
+    /// Every address [`ROUTER_LOOPBACK`] holds, applied as written.
+    pub router_loopback_addresses: Vec<Prefix>,
     /// BFD on the OSPF links; the RouterOS tool reads it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bfd: Option<BfdSettings>,
@@ -242,7 +236,7 @@ mod tests {
     type IsTheRefusal = fn(&Invalid) -> bool;
 
     /// What every config needs beside `node` and `bgp_as`, lists empty.
-    const REST: &str = "loopback: {interface: router-lo, addresses: [198.51.100.1/32]}\n\
+    const REST: &str = "router_loopback_addresses: [198.51.100.1/32]\n\
                         ospf: {hello_s: 10, dead_s: 40, cost: 10}\nbgp_peers: []\n\
                         ospf_interfaces: []\ndirect_interfaces: []\nlearn: []\nannounce: []\n";
 
@@ -322,9 +316,7 @@ bgp_peers:
     address: 3fff::2
   - name: west
     address: 3fff::3
-loopback:
-  interface: router-lo
-  addresses: [198.51.100.1/32, 3fff::1/128, fe80::1/64]
+router_loopback_addresses: [198.51.100.1/32, 3fff::1/128, fe80::1/64]
 bfd: {min_rx_ms: 250, min_tx_ms: 350, multiplier: 4}
 ospf: {hello_s: 5, dead_s: 20, cost: 30}
 ospf_interfaces: ["mesh-*", "router-lo"]
@@ -523,8 +515,8 @@ announce:
         for (key, line) in [
             ("ospf", "ospf: {hello_s: 10, dead_s: 40, cost: 10}\n"),
             (
-                "loopback",
-                "loopback: {interface: router-lo, addresses: [198.51.100.1/32]}\n",
+                "router_loopback_addresses",
+                "router_loopback_addresses: [198.51.100.1/32]\n",
             ),
         ] {
             cases.push((key, whole.replace(line, "")));

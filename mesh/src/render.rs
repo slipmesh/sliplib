@@ -7,7 +7,7 @@ use crate::secrets::{MissingSecret, unminted};
 use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
 use sliplib_config::router::{
     AnnounceEntry, BfdSettings, BgpPeerEntry, InterfacePattern, Loopbacks, NodeIdentity,
-    OspfSettings, ROUTER_LOOPBACK, RouterConfig, RouterLoopback,
+    OspfSettings, RouterConfig,
 };
 use sliplib_config::v2::network::{LinkKind, Node};
 use sliplib_config::v2::{Name, Platform};
@@ -93,7 +93,7 @@ fn ospf_interfaces(mesh: &Mesh<'_>) -> Vec<InterfacePattern> {
 
 /// The loopbacks, and a link-local without which OSPFv3 originates no prefix of the interface.
 /// Talos derives it from the IPv6 loopback; RouterOS shares its links' one, and has none on no link.
-fn router_lo(mesh: &Mesh<'_>, name: &str, node: &Node) -> RouterLoopback {
+fn router_loopback_addresses(mesh: &Mesh<'_>, name: &str, node: &Node) -> Vec<Prefix> {
     let own = mesh.addresses(node);
     let (v4, v6) = own.loopback;
     let link_local = match node.platform {
@@ -102,10 +102,7 @@ fn router_lo(mesh: &Mesh<'_>, name: &str, node: &Node) -> RouterLoopback {
     };
     let mut addresses = vec![Prefix(IpAddr::V4(v4).into()), Prefix(IpAddr::V6(v6).into())];
     addresses.extend(link_local.map(link_local_prefix));
-    RouterLoopback {
-        interface: ROUTER_LOOPBACK.to_owned(),
-        addresses,
-    }
+    addresses
 }
 
 fn link_local_prefix(address: Ipv6Addr) -> Prefix {
@@ -125,7 +122,7 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
         },
         bgp_as: routing.bgp.number.get(),
         bgp_peers: bgp_peers_for(mesh, name),
-        loopback: router_lo(mesh, name, node),
+        router_loopback_addresses: router_loopback_addresses(mesh, name, node),
         bfd: routing.bfd.as_ref().map(|bfd| BfdSettings {
             min_rx_ms: bfd.min_rx_ms.get(),
             min_tx_ms: bfd.min_tx_ms.get(),
@@ -424,15 +421,16 @@ mod tests {
 
     #[test]
     fn router_lo_holds_the_loopbacks_and_the_link_local_of_its_platform() {
-        let network = example(
-            "{addressing: {tunnel: {link_local: fe80::ab:cd00/120}}, \
-             nodes: {node-d: {platform: routeros, node_id: 0.0.0.5, underlay: {wan: {}}}}}",
-        );
+        let network = example(&format!(
+            "{{addressing: {{tunnel: {{link_local: fe80::ab:cd00/120}}}}, \
+             nodes: {{node-d: {NODE_D}, \
+             node-e: {{platform: routeros, node_id: 0.0.0.6, underlay: {{wan: {{}}}}}}}}}}"
+        ));
         let router_lo = |node| {
-            let loopback = configs_of(&network, node).unwrap().router.loopback;
-            assert_eq!(loopback.interface, ROUTER_LOOPBACK, "{node}");
-            loopback
-                .addresses
+            configs_of(&network, node)
+                .unwrap()
+                .router
+                .router_loopback_addresses
                 .iter()
                 .map(|address| address.0.to_string())
                 .collect::<Vec<_>>()
@@ -447,7 +445,11 @@ mod tests {
         );
         assert_eq!(
             router_lo("node-d"),
-            ["198.51.100.5/32", "3fff:0:0:1::5/128"]
+            ["198.51.100.5/32", "3fff:0:0:1::5/128", "fe80::5/64"]
+        );
+        assert_eq!(
+            router_lo("node-e"),
+            ["198.51.100.6/32", "3fff:0:0:1::6/128"]
         );
     }
 
