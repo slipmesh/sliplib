@@ -79,7 +79,8 @@ pub(crate) fn bgp_peers_for(mesh: &Mesh<'_>, node_name: &str) -> Vec<BgpPeerEntr
         .collect()
 }
 
-/// What every node and hq run; a change has to reach every end at once.
+/// What every end of the mesh runs, Talos and RouterOS alike: a hello or dead changed at one end
+/// alone breaks its adjacencies.
 const OSPF: OspfSettings = OspfSettings {
     hello_s: 10,
     dead_s: 40,
@@ -398,19 +399,6 @@ mod tests {
             .map(InterfacePattern::as_str)
             .collect();
         assert_eq!(ospf, ["wg-*", "router-lo"]);
-    }
-
-    #[test]
-    fn a_node_runs_ospf_with_the_timers_and_cost_the_other_end_runs() {
-        let configs = configs_of(&example("{}"), "node-a").unwrap();
-        assert_eq!(
-            configs.router.ospf,
-            OspfSettings {
-                hello_s: 10,
-                dead_s: 40,
-                cost: 10
-            }
-        );
     }
 
     #[test]

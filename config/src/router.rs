@@ -17,8 +17,8 @@ pub struct BfdSettings {
     pub multiplier: u8,
 }
 
-/// What both BIRD and RouterOS set on a mesh interface: two ends with different timers never form
-/// an adjacency.
+/// What both BIRD and RouterOS set on a mesh interface. Hello and dead have to match at both ends
+/// of a link, or no adjacency forms; cost weighs only the direction its end sends in.
 #[derive(Deserialize, Serialize, Debug, PartialEq, Clone, Copy)]
 pub struct OspfSettings {
     pub hello_s: u16,
@@ -493,7 +493,7 @@ announce:
     }
 
     #[test]
-    fn a_list_or_a_bfd_setting_left_out_is_refused_naming_it() {
+    fn a_list_ospf_or_a_bfd_setting_left_out_is_refused_naming_it() {
         let whole = minimal_yaml();
         sliplib_yaml::from_str::<RouterConfig>(&whole).unwrap();
         let bfd = "bfd: {min_rx_ms: 300, min_tx_ms: 300, multiplier: 5}\n";
@@ -508,6 +508,10 @@ announce:
         .into_iter()
         .map(|key| (key, whole.replace(&format!("{key}: []\n"), "")))
         .collect();
+        cases.push((
+            "ospf",
+            whole.replace("ospf: {hello_s: 10, dead_s: 40, cost: 10}\n", ""),
+        ));
         for (key, without) in [
             ("min_rx_ms", "min_rx_ms: 300, "),
             ("min_tx_ms", "min_tx_ms: 300, "),
