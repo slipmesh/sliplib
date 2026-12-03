@@ -7,14 +7,14 @@ use crate::secrets::{MissingSecret, unminted};
 use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
 use sliplib_config::router::{
     AnnounceEntry, BfdSettings, BgpPeerEntry, InterfacePattern, Loopbacks, NodeIdentity,
-    OspfSettings, RouterConfig,
+    OspfSettings, ROUTER_LOOPBACK, RouterConfig, RouterLoopback,
 };
-use sliplib_config::v2::Name;
 use sliplib_config::v2::network::{LinkKind, Node};
+use sliplib_config::v2::{Name, Platform};
 use sliplib_config::{Obfuscation, ObfuscationError, Prefix, Prefix4, Prefix6, Range};
 use sliplib_net::Ipv6Net;
 use sliplib_secrets::wireguard::KeyError;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 
 /// Each names the node and which config; the cause is its source.
 #[derive(Debug, thiserror::Error)]
@@ -91,6 +91,28 @@ fn ospf_interfaces(mesh: &Mesh<'_>) -> Vec<InterfacePattern> {
     vec![mesh.links_pattern(), InterfacePattern::router_loopback()]
 }
 
+/// The loopbacks, and a link-local without which OSPFv3 originates no prefix of the interface.
+/// Talos derives it from the IPv6 loopback; RouterOS shares its links' one, and has none on no link.
+fn router_lo(mesh: &Mesh<'_>, name: &str, node: &Node) -> RouterLoopback {
+    let own = mesh.addresses(node);
+    let (v4, v6) = own.loopback;
+    let link_local = match node.platform {
+        Platform::Talos => Some(addressing::link_local_from_loopback(v6)),
+        Platform::Routeros => mesh.needs_a_key(name).then_some(own.link_local),
+    };
+    let mut addresses = vec![Prefix(IpAddr::V4(v4).into()), Prefix(IpAddr::V6(v6).into())];
+    addresses.extend(link_local.map(link_local_prefix));
+    RouterLoopback {
+        interface: ROUTER_LOOPBACK.to_owned(),
+        addresses,
+    }
+}
+
+fn link_local_prefix(address: Ipv6Addr) -> Prefix {
+    // 64 is a prefix length an IPv6 address takes, so the host's is never the one used.
+    Prefix(Ipv6Net::new(address, 64).unwrap_or(address.into()).into())
+}
+
 pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> RouterConfig {
     let (v4, v6) = mesh.addresses(node).loopback;
     let routing = &mesh.network().routing;
@@ -103,6 +125,7 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
         },
         bgp_as: routing.bgp.number.get(),
         bgp_peers: bgp_peers_for(mesh, name),
+        loopback: router_lo(mesh, name, node),
         bfd: routing.bfd.as_ref().map(|bfd| BfdSettings {
             min_rx_ms: bfd.min_rx_ms.get(),
             min_tx_ms: bfd.min_tx_ms.get(),
@@ -166,9 +189,7 @@ fn mesh_interfaces_for(
         )?;
         let port = link.kind.port().get();
 
-        // 64 is a prefix length an IPv6 address takes, so the host's is never the one used.
-        let link_local = Ipv6Net::new(own.link_local, 64).unwrap_or(own.link_local.into());
-        let mut addresses = vec![Prefix(link_local.into())];
+        let mut addresses = vec![link_local_prefix(own.link_local)];
         if let Some(tunnel_v4) = own.tunnel_ipv4 {
             addresses.push(Prefix(IpAddr::V4(tunnel_v4).into()));
         }
@@ -399,6 +420,35 @@ mod tests {
             .map(InterfacePattern::as_str)
             .collect();
         assert_eq!(ospf, ["wg-*", "router-lo"]);
+    }
+
+    #[test]
+    fn router_lo_holds_the_loopbacks_and_the_link_local_of_its_platform() {
+        let network = example(
+            "{addressing: {tunnel: {link_local: fe80::ab:cd00/120}}, \
+             nodes: {node-d: {platform: routeros, node_id: 0.0.0.5, underlay: {wan: {}}}}}",
+        );
+        let router_lo = |node| {
+            let loopback = configs_of(&network, node).unwrap().router.loopback;
+            assert_eq!(loopback.interface, ROUTER_LOOPBACK, "{node}");
+            loopback
+                .addresses
+                .iter()
+                .map(|address| address.0.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            router_lo("node-a"),
+            ["198.51.100.1/32", "3fff:0:0:1::1/128", "fe80::1/64"]
+        );
+        assert_eq!(
+            router_lo("router1"),
+            ["198.51.100.4/32", "3fff:0:0:1::4/128", "fe80::ab:cd04/64"]
+        );
+        assert_eq!(
+            router_lo("node-d"),
+            ["198.51.100.5/32", "3fff:0:0:1::5/128"]
+        );
     }
 
     #[test]
