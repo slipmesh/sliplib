@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.33.0] - 2026-12-03
+
+### Breaking changes 💥
+
+- Carry the ospf timers and cost in the router config (#142)
+
+### Documentation 📚
+
+- Name the generated documents mesh, router and firewall (#141)
+
 ## [0.32.0] - 2026-12-02
 
 ### Breaking changes 💥
