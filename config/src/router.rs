@@ -2,7 +2,7 @@
 
 use crate::v2::is_name_character;
 use crate::v2::network::InterfacePrefix;
-use crate::{Prefix4, Prefix6};
+use crate::{Prefix, Prefix4, Prefix6};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use sliplib_net::IpNet;
 use std::collections::HashSet;
@@ -106,6 +106,8 @@ pub struct RouterConfig {
     pub node: NodeIdentity,
     pub bgp_as: u32,
     pub bgp_peers: Vec<BgpPeerEntry>,
+    /// Every address [`ROUTER_LOOPBACK`] holds, applied as written.
+    pub router_loopback_addresses: Vec<Prefix>,
     /// BFD on the OSPF links; the RouterOS tool reads it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bfd: Option<BfdSettings>,
@@ -234,7 +236,8 @@ mod tests {
     type IsTheRefusal = fn(&Invalid) -> bool;
 
     /// What every config needs beside `node` and `bgp_as`, lists empty.
-    const REST: &str = "ospf: {hello_s: 10, dead_s: 40, cost: 10}\nbgp_peers: []\n\
+    const REST: &str = "router_loopback_addresses: [198.51.100.1/32]\n\
+                        ospf: {hello_s: 10, dead_s: 40, cost: 10}\nbgp_peers: []\n\
                         ospf_interfaces: []\ndirect_interfaces: []\nlearn: []\nannounce: []\n";
 
     /// `minimal_yaml` with `line` in place of the empty list it names.
@@ -313,6 +316,7 @@ bgp_peers:
     address: 3fff::2
   - name: west
     address: 3fff::3
+router_loopback_addresses: [198.51.100.1/32, 3fff::1/128, fe80::1/64]
 bfd: {min_rx_ms: 250, min_tx_ms: 350, multiplier: 4}
 ospf: {hello_s: 5, dead_s: 20, cost: 30}
 ospf_interfaces: ["mesh-*", "router-lo"]
@@ -493,7 +497,7 @@ announce:
     }
 
     #[test]
-    fn a_list_ospf_or_a_bfd_setting_left_out_is_refused_naming_it() {
+    fn a_list_a_block_or_a_bfd_setting_left_out_is_refused_naming_it() {
         let whole = minimal_yaml();
         sliplib_yaml::from_str::<RouterConfig>(&whole).unwrap();
         let bfd = "bfd: {min_rx_ms: 300, min_tx_ms: 300, multiplier: 5}\n";
@@ -508,10 +512,15 @@ announce:
         .into_iter()
         .map(|key| (key, whole.replace(&format!("{key}: []\n"), "")))
         .collect();
-        cases.push((
-            "ospf",
-            whole.replace("ospf: {hello_s: 10, dead_s: 40, cost: 10}\n", ""),
-        ));
+        for (key, line) in [
+            ("ospf", "ospf: {hello_s: 10, dead_s: 40, cost: 10}\n"),
+            (
+                "router_loopback_addresses",
+                "router_loopback_addresses: [198.51.100.1/32]\n",
+            ),
+        ] {
+            cases.push((key, whole.replace(line, "")));
+        }
         for (key, without) in [
             ("min_rx_ms", "min_rx_ms: 300, "),
             ("min_tx_ms", "min_tx_ms: 300, "),
