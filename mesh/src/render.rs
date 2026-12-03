@@ -7,7 +7,7 @@ use crate::secrets::{MissingSecret, unminted};
 use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
 use sliplib_config::router::{
     AnnounceEntry, BfdSettings, BgpPeerEntry, InterfacePattern, Loopbacks, NodeIdentity,
-    RouterConfig,
+    OspfSettings, RouterConfig,
 };
 use sliplib_config::v2::Name;
 use sliplib_config::v2::network::{LinkKind, Node};
@@ -79,6 +79,13 @@ pub(crate) fn bgp_peers_for(mesh: &Mesh<'_>, node_name: &str) -> Vec<BgpPeerEntr
         .collect()
 }
 
+/// What every node and hq run; a change has to reach every end at once.
+const OSPF: OspfSettings = OspfSettings {
+    hello_s: 10,
+    dead_s: 40,
+    cost: 10,
+};
+
 fn ospf_interfaces(mesh: &Mesh<'_>) -> Vec<InterfacePattern> {
     vec![mesh.links_pattern(), InterfacePattern::router_loopback()]
 }
@@ -100,6 +107,7 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
             min_tx_ms: bfd.min_tx_ms.get(),
             multiplier: bfd.multiplier.get(),
         }),
+        ospf: OSPF,
         ospf_interfaces: ospf_interfaces(mesh),
         direct_interfaces: mesh.direct_interfaces(node),
         learn: node.routing.learn.clone(),
@@ -390,6 +398,19 @@ mod tests {
             .map(InterfacePattern::as_str)
             .collect();
         assert_eq!(ospf, ["wg-*", "router-lo"]);
+    }
+
+    #[test]
+    fn a_node_runs_ospf_with_the_timers_and_cost_the_other_end_runs() {
+        let configs = configs_of(&example("{}"), "node-a").unwrap();
+        assert_eq!(
+            configs.router.ospf,
+            OspfSettings {
+                hello_s: 10,
+                dead_s: 40,
+                cost: 10
+            }
+        );
     }
 
     #[test]
