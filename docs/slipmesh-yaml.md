@@ -776,10 +776,9 @@ obfuscation:
   rekey_after_time: 100-140
 ```
 
-A range reaches a node's daemon as that string, and a daemon of a release that knows no ranges
-refuses its config; no tool checks which release a node runs. Refused whatever they hold: two of
-`h1` to `h4` that share a value, and a range of a timing value that starts at 0. `0` alone is valid
-there, and a range of `content_padding_addition` may start at 0.
+A range reaches a node's daemon as that string. Refused whatever they hold: two of `h1` to `h4`
+that share a value, and a range of a timing value that starts at 0. `0` alone is valid there, and a
+range of `content_padding_addition` may start at 0.
 
 `mint` writes numbers, so every header it creates is a single value, outside every header the link
 already holds, its own and the ones the defaults give it. When those leave fewer values than the
