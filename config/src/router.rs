@@ -17,6 +17,15 @@ pub struct BfdSettings {
     pub multiplier: u8,
 }
 
+/// What both BIRD and RouterOS set on a mesh interface. Hello and dead have to match at both ends
+/// of a link, or no adjacency forms; cost weighs only the direction its end sends in.
+#[derive(Deserialize, Serialize, Debug, PartialEq, Clone, Copy)]
+pub struct OspfSettings {
+    pub hello_s: u16,
+    pub dead_s: u16,
+    pub cost: u16,
+}
+
 /// The interface that carries the node's loopbacks: OSPF runs on it as a stub, with no BFD.
 pub const ROUTER_LOOPBACK: &str = "router-lo";
 
@@ -100,6 +109,7 @@ pub struct RouterConfig {
     /// BFD on the OSPF links; the RouterOS tool reads it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bfd: Option<BfdSettings>,
+    pub ospf: OspfSettings,
     pub ospf_interfaces: Vec<InterfacePattern>,
     /// `protocol direct` sources, whose connected routes go out over iBGP as `router-lo`'s do.
     pub direct_interfaces: Vec<InterfacePattern>,
@@ -223,8 +233,9 @@ mod tests {
 
     type IsTheRefusal = fn(&Invalid) -> bool;
 
-    const LISTS: &str =
-        "bgp_peers: []\nospf_interfaces: []\ndirect_interfaces: []\nlearn: []\nannounce: []\n";
+    /// What every config needs beside `node` and `bgp_as`, lists empty.
+    const REST: &str = "ospf: {hello_s: 10, dead_s: 40, cost: 10}\nbgp_peers: []\n\
+                        ospf_interfaces: []\ndirect_interfaces: []\nlearn: []\nannounce: []\n";
 
     /// `minimal_yaml` with `line` in place of the empty list it names.
     fn with_list(line: &str) -> String {
@@ -237,7 +248,7 @@ mod tests {
 
     fn minimal_yaml() -> String {
         format!(
-            "node:\n  loopback_addresses: [\"198.51.100.1/32\", \"3fff::1/128\"]\nbgp_as: 64496\n{LISTS}"
+            "node:\n  loopback_addresses: [\"198.51.100.1/32\", \"3fff::1/128\"]\nbgp_as: 64496\n{REST}"
         )
     }
 
@@ -303,6 +314,7 @@ bgp_peers:
   - name: west
     address: 3fff::3
 bfd: {min_rx_ms: 250, min_tx_ms: 350, multiplier: 4}
+ospf: {hello_s: 5, dead_s: 20, cost: 30}
 ospf_interfaces: ["mesh-*", "router-lo"]
 direct_interfaces: ["lan0"]
 learn: ["203.0.113.0/27"]
@@ -334,7 +346,7 @@ announce:
 
     fn with_loopbacks(list: &str) -> Result<RouterConfig, String> {
         sliplib_yaml::from_str(&format!(
-            "node:\n  loopback_addresses: {list}\nbgp_as: 64496\n{LISTS}"
+            "node:\n  loopback_addresses: {list}\nbgp_as: 64496\n{REST}"
         ))
         .map_err(|error| error.to_string())
     }
@@ -481,7 +493,7 @@ announce:
     }
 
     #[test]
-    fn a_list_or_a_bfd_setting_left_out_is_refused_naming_it() {
+    fn a_list_ospf_or_a_bfd_setting_left_out_is_refused_naming_it() {
         let whole = minimal_yaml();
         sliplib_yaml::from_str::<RouterConfig>(&whole).unwrap();
         let bfd = "bfd: {min_rx_ms: 300, min_tx_ms: 300, multiplier: 5}\n";
@@ -496,6 +508,10 @@ announce:
         .into_iter()
         .map(|key| (key, whole.replace(&format!("{key}: []\n"), "")))
         .collect();
+        cases.push((
+            "ospf",
+            whole.replace("ospf: {hello_s: 10, dead_s: 40, cost: 10}\n", ""),
+        ));
         for (key, without) in [
             ("min_rx_ms", "min_rx_ms: 300, "),
             ("min_tx_ms", "min_tx_ms: 300, "),

@@ -7,7 +7,7 @@ use crate::secrets::{MissingSecret, unminted};
 use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
 use sliplib_config::router::{
     AnnounceEntry, BfdSettings, BgpPeerEntry, InterfacePattern, Loopbacks, NodeIdentity,
-    RouterConfig,
+    OspfSettings, RouterConfig,
 };
 use sliplib_config::v2::Name;
 use sliplib_config::v2::network::{LinkKind, Node};
@@ -79,6 +79,14 @@ pub(crate) fn bgp_peers_for(mesh: &Mesh<'_>, node_name: &str) -> Vec<BgpPeerEntr
         .collect()
 }
 
+/// What every end of the mesh runs, Talos and RouterOS alike: a hello or dead changed at one end
+/// alone breaks its adjacencies.
+const OSPF: OspfSettings = OspfSettings {
+    hello_s: 10,
+    dead_s: 40,
+    cost: 10,
+};
+
 fn ospf_interfaces(mesh: &Mesh<'_>) -> Vec<InterfacePattern> {
     vec![mesh.links_pattern(), InterfacePattern::router_loopback()]
 }
@@ -100,6 +108,7 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
             min_tx_ms: bfd.min_tx_ms.get(),
             multiplier: bfd.multiplier.get(),
         }),
+        ospf: OSPF,
         ospf_interfaces: ospf_interfaces(mesh),
         direct_interfaces: mesh.direct_interfaces(node),
         learn: node.routing.learn.clone(),
