@@ -52,14 +52,6 @@ impl InterfacePattern {
         Self(format!("{}*", prefix.as_str()))
     }
 
-    pub fn router_loopback() -> Self {
-        Self(ROUTER_LOOPBACK.to_owned())
-    }
-
-    pub fn is_router_loopback(&self) -> bool {
-        self.0 == ROUTER_LOOPBACK
-    }
-
     pub fn matches(&self, name: &str) -> bool {
         match self.0.strip_suffix('*') {
             Some(prefix) => name.starts_with(prefix),
@@ -319,7 +311,7 @@ bgp_peers:
 router_loopback_addresses: [198.51.100.1/32, 3fff::1/128, fe80::1/64]
 bfd: {min_rx_ms: 250, min_tx_ms: 350, multiplier: 4}
 ospf: {hello_s: 5, dead_s: 20, cost: 30}
-ospf_interfaces: ["mesh-*", "router-lo"]
+ospf_interfaces: ["mesh-*", "lan0"]
 direct_interfaces: ["lan0"]
 learn: ["203.0.113.0/27"]
 announce:
@@ -475,24 +467,12 @@ announce:
     }
 
     #[test]
-    fn the_router_loopback_is_known_by_its_entry_not_by_a_name_each_tool_spells() {
-        assert!(InterfacePattern::router_loopback().is_router_loopback());
-        assert_eq!(
-            InterfacePattern::router_loopback().name(),
-            Some(ROUTER_LOOPBACK)
-        );
-        assert!(pattern("router-lo").unwrap().is_router_loopback());
-        assert!(!pattern("router-*").unwrap().is_router_loopback());
-        assert!(!pattern("mesh-a").unwrap().is_router_loopback());
-    }
-
-    #[test]
     fn a_pattern_is_written_as_read() {
-        let yaml = with_list("ospf_interfaces: [mesh-*, router-lo]");
+        let yaml = with_list("ospf_interfaces: [mesh-*, lan0]");
         let cfg: RouterConfig = sliplib_yaml::from_str(&yaml).unwrap();
         assert_eq!(
             sliplib_yaml::to_string(&cfg.ospf_interfaces).unwrap(),
-            "- mesh-*\n- router-lo\n"
+            "- mesh-*\n- lan0\n"
         );
     }
 
