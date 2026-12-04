@@ -17,7 +17,7 @@ use sliplib_secrets::wireguard::{KeyError, decode_key};
 /// Appends every device-level obfuscation attribute AmneziaWG's `SetDevice` accepts.
 ///
 /// `jc`/`jmin`/`jmax`/`s1`..`s4`/`h1`..`h4` are always sent, an unset one as the module's own
-/// default: zero, and for `h1`..`h4` the WireGuard message types (`DEFAULT_MAGIC_HEADERS`). The
+/// default: zero, and for `h1`..`h4` the WireGuard message types 1..4. The
 /// module's `SetDevice` keeps what it holds for an omitted attribute rather than resetting it, so
 /// obfuscation taken off a link in the config would otherwise stay on in the kernel, and a peer
 /// speaking stock WireGuard would never complete a handshake. An explicit value is right both on
