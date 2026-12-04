@@ -93,7 +93,7 @@ pub const HEADER_PROTECTION_NONCE_SIZE: u16 = 12;
 
 /// An unset `h1`..`h4`: the WireGuard message types, a fresh device's own. 0 would be a magic
 /// value.
-pub const DEFAULT_MAGIC_HEADERS: [u32; 4] = [1, 2, 3, 4];
+const DEFAULT_MAGIC_HEADERS: [u32; 4] = [1, 2, 3, 4];
 
 /// The module's, in seconds, for a timing value left zero; the first is also a key's age limit.
 const REJECT_AFTER_TIME: u16 = 180;

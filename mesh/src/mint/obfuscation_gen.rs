@@ -5,7 +5,7 @@ use crate::secrets::Fresh;
 use rand::{Rng, RngExt};
 use sliplib_config::{Obfuscation, Range};
 
-/// Above WireGuard's own types 1..4, `sliplib_config::DEFAULT_MAGIC_HEADERS`.
+/// Above WireGuard's own types 1..4, an unset `h1`..`h4`.
 const FIRST_HEADER: u32 = 5;
 const LAST_HEADER: u32 = 2_147_483_647;
 
