@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.36.0] - 2026-12-04
+
+### Breaking changes 💥
+
+- Return a typed error from serve (#151)
+- Carry a node's loopbacks as Loopbacks in Addresses (#155)
+- Return a typed error from run (#156)
+
+### Tests ✅
+
+- Build the signal tests on unix only (#153)
+- Write the fixture's i1 as decoy tags (#154)
+
 ## [0.35.0] - 2026-12-04
 
 ### Breaking changes 💥
