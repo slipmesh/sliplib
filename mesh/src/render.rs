@@ -10,7 +10,7 @@ use sliplib_config::router::{
 };
 use sliplib_config::v2::network::{LinkKind, Node};
 use sliplib_config::v2::{Name, Platform};
-use sliplib_config::{Obfuscation, ObfuscationError, Prefix, Prefix4, Prefix6, Range};
+use sliplib_config::{Obfuscation, ObfuscationError, Prefix, Range};
 use sliplib_net::Ipv6Net;
 use sliplib_secrets::wireguard::KeyError;
 use std::net::{IpAddr, Ipv6Addr};
@@ -73,7 +73,7 @@ pub(crate) fn bgp_peers_for(mesh: &Mesh<'_>, node_name: &str) -> Vec<BgpPeerEntr
         .filter(|(name, _)| name.as_str() != node_name)
         .map(|(name, node)| BgpPeerEntry {
             name: name.to_string(),
-            address: mesh.addresses(node).loopback.1,
+            address: mesh.addresses(node).loopback.ipv6.0.addr(),
         })
         .collect()
 }
@@ -90,12 +90,12 @@ const OSPF: OspfSettings = OspfSettings {
 /// Talos derives it from the IPv6 loopback; RouterOS shares its links' one, and has none on no link.
 fn router_loopback_addresses(mesh: &Mesh<'_>, name: &str, node: &Node) -> Vec<Prefix> {
     let own = mesh.addresses(node);
-    let (v4, v6) = own.loopback;
+    let Loopbacks { ipv4, ipv6 } = own.loopback;
     let link_local = match node.platform {
-        Platform::Talos => Some(addressing::link_local_from_loopback(v6)),
+        Platform::Talos => Some(addressing::link_local_from_loopback(ipv6.0.addr())),
         Platform::Routeros => mesh.needs_a_key(name).then_some(own.link_local),
     };
-    let mut addresses = vec![Prefix(IpAddr::V4(v4).into()), Prefix(IpAddr::V6(v6).into())];
+    let mut addresses = vec![Prefix(ipv4.0.into()), Prefix(ipv6.0.into())];
     addresses.extend(link_local.map(link_local_prefix));
     addresses
 }
@@ -106,14 +106,10 @@ fn link_local_prefix(address: Ipv6Addr) -> Prefix {
 }
 
 pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> RouterConfig {
-    let (v4, v6) = mesh.addresses(node).loopback;
     let routing = &mesh.network().routing;
     RouterConfig {
         node: NodeIdentity {
-            loopback_addresses: Loopbacks {
-                ipv4: Prefix4(v4.into()),
-                ipv6: Prefix6(v6.into()),
-            },
+            loopback_addresses: mesh.addresses(node).loopback,
         },
         bgp_as: routing.bgp.number.get(),
         bgp_peers: bgp_peers_for(mesh, name),
