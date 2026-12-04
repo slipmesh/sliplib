@@ -6,8 +6,7 @@ use crate::network::{Mesh, PRIVATE_KEY, UnknownNode};
 use crate::secrets::{MissingSecret, unminted};
 use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
 use sliplib_config::router::{
-    AnnounceEntry, BfdSettings, BgpPeerEntry, InterfacePattern, Loopbacks, NodeIdentity,
-    OspfSettings, RouterConfig,
+    AnnounceEntry, BfdSettings, BgpPeerEntry, Loopbacks, NodeIdentity, OspfSettings, RouterConfig,
 };
 use sliplib_config::v2::network::{LinkKind, Node};
 use sliplib_config::v2::{Name, Platform};
@@ -87,10 +86,6 @@ const OSPF: OspfSettings = OspfSettings {
     cost: 10,
 };
 
-fn ospf_interfaces(mesh: &Mesh<'_>) -> Vec<InterfacePattern> {
-    vec![mesh.links_pattern(), InterfacePattern::router_loopback()]
-}
-
 /// The loopbacks, and a link-local without which OSPFv3 originates no prefix of the interface.
 /// Talos derives it from the IPv6 loopback; RouterOS shares its links' one, and has none on no link.
 fn router_loopback_addresses(mesh: &Mesh<'_>, name: &str, node: &Node) -> Vec<Prefix> {
@@ -129,7 +124,7 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
             multiplier: bfd.multiplier.get(),
         }),
         ospf: OSPF,
-        ospf_interfaces: ospf_interfaces(mesh),
+        ospf_interfaces: vec![mesh.links_pattern()],
         direct_interfaces: mesh.direct_interfaces(node),
         learn: node.routing.learn.clone(),
         announce: node
@@ -334,6 +329,7 @@ fn as_sent(obfuscation: Obfuscation) -> Obfuscation {
 mod tests {
     use super::*;
     use sliplib_config::Range;
+    use sliplib_config::router::InterfacePattern;
 
     use crate::test_support::{NODE_D, example};
 
@@ -416,7 +412,7 @@ mod tests {
             .iter()
             .map(InterfacePattern::as_str)
             .collect();
-        assert_eq!(ospf, ["wg-*", "router-lo"]);
+        assert_eq!(ospf, ["wg-*"]);
     }
 
     #[test]
