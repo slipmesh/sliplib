@@ -1,7 +1,8 @@
 use crate::addressing;
-use sliplib_config::router::InterfacePattern;
+use sliplib_config::router::{InterfacePattern, Loopbacks};
 use sliplib_config::v2::network::{InterfacePrefix, Network, Node};
 use sliplib_config::v2::{File, Platform};
+use sliplib_config::{Prefix4, Prefix6};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// Why files that read give no mesh.
@@ -52,7 +53,7 @@ pub struct Mesh<'a> {
 /// What a node's `node_id` gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Addresses {
-    pub loopback: (Ipv4Addr, Ipv6Addr),
+    pub loopback: Loopbacks,
     /// Of every link's interface on the node.
     pub link_local: Ipv6Addr,
     /// Of every link's interface, where the network gives links one.
@@ -123,10 +124,10 @@ impl<'a> Mesh<'a> {
         let ipv6_loopback = addressing::ipv6_in(ipv6.addr(), ipv6.prefix_len(), id);
         let tunnel = addressing.tunnel.as_ref();
         Addresses {
-            loopback: (
-                addressing::ipv4_in(ipv4.addr(), ipv4.prefix_len(), id),
-                ipv6_loopback,
-            ),
+            loopback: Loopbacks {
+                ipv4: Prefix4(addressing::ipv4_in(ipv4.addr(), ipv4.prefix_len(), id).into()),
+                ipv6: Prefix6(ipv6_loopback.into()),
+            },
             link_local: tunnel.and_then(|tunnel| tunnel.link_local).map_or_else(
                 || addressing::link_local_from_loopback(ipv6_loopback),
                 |network| addressing::ipv6_in(network.0.addr(), network.0.prefix_len(), id),
@@ -172,12 +173,12 @@ mod tests {
     fn a_node_gets_its_addresses_from_its_node_id() {
         let mesh = example("{}");
         let node_a = addresses(&mesh, "node-a");
-        assert_eq!(node_a.loopback.0.to_string(), "198.51.100.1");
-        assert_eq!(node_a.loopback.1.to_string(), "3fff:0:0:1::1");
+        assert_eq!(node_a.loopback.ipv4.0.to_string(), "198.51.100.1/32");
+        assert_eq!(node_a.loopback.ipv6.0.to_string(), "3fff:0:0:1::1/128");
         assert_eq!(node_a.link_local.to_string(), "fe80::1");
         assert_eq!(node_a.tunnel_ipv4.unwrap().to_string(), "198.51.100.129");
         let node_c = addresses(&mesh, "node-c");
-        assert_eq!(node_c.loopback.0.to_string(), "198.51.100.3");
+        assert_eq!(node_c.loopback.ipv4.0.to_string(), "198.51.100.3/32");
         assert_eq!(node_c.link_local.to_string(), "fe80::3");
     }
 
@@ -201,11 +202,11 @@ mod tests {
         let mesh =
             example("{addressing: {loopback: {ipv6: '3fff::1:0/120'}, tunnel: {ipv4: null}}}");
         let node_c = addresses(&mesh, "node-c");
-        assert_eq!(node_c.loopback.1.to_string(), "3fff::1:3");
+        assert_eq!(node_c.loopback.ipv6.0.to_string(), "3fff::1:3/128");
         assert_eq!(node_c.link_local.to_string(), "fe80::1:3");
         assert_eq!(
             node_c.link_local,
-            addressing::link_local_from_loopback(node_c.loopback.1)
+            addressing::link_local_from_loopback(node_c.loopback.ipv6.0.addr())
         );
     }
 
