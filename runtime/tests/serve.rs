@@ -32,7 +32,13 @@ async fn failed_work_fails_serve_and_logs_its_whole_chain() {
     })
     .await;
 
-    assert!(served.is_err());
+    assert!(
+        matches!(
+            served,
+            Err(sliplib_runtime::ServeError::Failed { name: "test" })
+        ),
+        "{served:?}"
+    );
     let log = log.text();
     assert!(
         log.contains("failed to read the template: no such file"),

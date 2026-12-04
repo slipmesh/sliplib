@@ -2244,6 +2244,7 @@ dependencies = [
  "nix 0.32.0",
  "prometheus-client",
  "socket2",
+ "thiserror 2.0.21",
  "tokio",
  "tokio-graceful-shutdown",
  "tokio-util",
