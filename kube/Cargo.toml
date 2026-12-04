@@ -13,7 +13,6 @@ description = "The start every slipmesh agent in a Kubernetes cluster shares: th
 testing = ["dep:serde_json", "dep:tokio"]
 
 [dependencies]
-anyhow.workspace = true
 futures.workspace = true
 kube = { workspace = true, features = ["client", "runtime"] }
 serde.workspace = true
