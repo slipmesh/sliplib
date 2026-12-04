@@ -39,7 +39,9 @@ content: |
   table ip example_nat {
       chain postrouting {
           type nat hook postrouting priority srcnat; policy accept;
-          oifname "{{ defaultroute_interface_ipv4 }}" ip saddr 203.0.113.0/26 masquerade
+  {%- if uplink.ipv4 %}
+          oifname "{{ uplink.ipv4.interface }}" ip saddr {{ vars.example_source }} masquerade
+  {%- endif %}
       }
   }
 ---
