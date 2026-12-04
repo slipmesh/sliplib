@@ -1,4 +1,5 @@
 //! A test binary of its own: a signal goes to the whole process.
+#![cfg(unix)]
 
 use std::time::Duration;
 
