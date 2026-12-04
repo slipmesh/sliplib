@@ -1,4 +1,4 @@
-//! AmneziaWG's device-level obfuscation: every field the kernel module (v3.0.20260805) takes, and
+//! AmneziaWG's device-level obfuscation: every field the kernel module of 3.1 or later takes, and
 //! checks of what it refuses or mishandles.
 //! - `jc`, `jmin`, `jmax`: junk packets before a handshake; `jmin` up to `jmax`.
 //! - `s1`..`s4`: junk on initiation, response, cookie reply and data packets.
