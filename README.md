@@ -212,7 +212,7 @@ tests.
 
 ### `sliplib-awg`
 
-Linux only, through the `amneziawg` kernel module of AmneziaWG 3.0 or later:
+Linux only, through the `amneziawg` kernel module of AmneziaWG 3.1 or later:
 `genl::AwgClient::connect()`, `interface::ensure_interface` and `handshake::run`. `handshake::run`
 takes every route of its `protocol` number on a tracked interface as its own, so each caller needs a
 number of its own.
