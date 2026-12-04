@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.35.0] - 2026-12-04
+
+### Breaking changes 💥
+
+- Keep the default magic headers private (#149)
+- Drop the retry without the 3.1 device switches (#148)
+- Leave router-lo out of ospf_interfaces (#150)
+
+### Documentation 📚
+
+- Have the firewall template stub read uplink (#145)
+- Drop the notes on awg daemons older than any node runs (#146)
+
 ## [0.34.0] - 2026-12-04
 
 ### Breaking changes 💥
