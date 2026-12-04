@@ -69,7 +69,8 @@ where
             .context("failed to build the Kubernetes client")?;
         body(Agent { client, node }, shutdown).await
     })
-    .await
+    .await?;
+    Ok(())
 }
 
 /// Every change to the one object called `name`, selected by the API server, with kube's default

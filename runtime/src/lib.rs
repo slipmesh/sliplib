@@ -6,7 +6,7 @@ pub mod metrics;
 #[cfg(feature = "serve")]
 mod serve;
 #[cfg(feature = "serve")]
-pub use serve::{Shutdown, serve};
+pub use serve::{ServeError, Shutdown, serve};
 
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
