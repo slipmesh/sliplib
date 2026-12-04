@@ -178,7 +178,8 @@ async fn main() -> anyhow::Result<()> {
             () = shutdown.requested() => Ok(()),
         }
     })
-    .await
+    .await?;
+    Ok(())
 }
 
 async fn run() -> anyhow::Result<()> {
