@@ -264,7 +264,7 @@ interfaces:
       h2: 2202
       h3: 3303
       h4: 4400-4499
-      i1: "5-10"
+      i1: "<b 0xabcd><c><t>"
       i2: "<r 32>"
       i3: "<r 8>"
       i4: "<rc 12>"
@@ -306,7 +306,10 @@ interfaces:
             Some(vec![Prefix::try_from("203.0.113.5/32".to_owned()).unwrap()])
         );
         assert_eq!(cfg.interfaces[1].obfuscation.s3, Some(60));
-        assert_eq!(cfg.interfaces[1].obfuscation.i1, Some("5-10".to_string()));
+        assert_eq!(
+            cfg.interfaces[1].obfuscation.i1,
+            Some("<b 0xabcd><c><t>".to_string())
+        );
         assert_eq!(
             cfg.interfaces[1].obfuscation.header_protection_key,
             Some("EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE=".into())
