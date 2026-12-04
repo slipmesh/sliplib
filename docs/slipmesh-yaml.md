@@ -700,9 +700,7 @@ mesh:
 `0` switches it off. From a range the kernel module draws an interval each time it sets the timer;
 a range starts at 1 or above, since a draw of 0 would send at once. An end sends the keepalive to a
 peer it dials, one whose `underlay` has an `endpoint`; an end that only waits to be dialed sends
-none. `talos` serves it on both types, and `routeros` on `wireguard`, the one type it serves. An
-`awg` daemon older than the one that takes a peer's keepalive from its config entry sends 25 to
-every peer it dials, whatever the file says.
+none. `talos` serves it on both types, and `routeros` on `wireguard`, the one type it serves.
 
 The generator writes `persistent_keepalive` into the entry of every peer an end dials, the default
 of its type included, and into none other.
@@ -778,10 +776,9 @@ obfuscation:
   rekey_after_time: 100-140
 ```
 
-A range reaches a node's daemon as that string, and a daemon of a release that knows no ranges
-refuses its config; no tool checks which release a node runs. Refused whatever they hold: two of
-`h1` to `h4` that share a value, and a range of a timing value that starts at 0. `0` alone is valid
-there, and a range of `content_padding_addition` may start at 0.
+A range reaches a node's daemon as that string. Refused whatever they hold: two of `h1` to `h4`
+that share a value, and a range of a timing value that starts at 0. `0` alone is valid there, and a
+range of `content_padding_addition` may start at 0.
 
 `mint` writes numbers, so every header it creates is a single value, outside every header the link
 already holds, its own and the ones the defaults give it. When those leave fewer values than the
