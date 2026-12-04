@@ -2194,7 +2194,6 @@ dependencies = [
 name = "sliplib-kube"
 version = "0.35.0"
 dependencies = [
- "anyhow",
  "futures",
  "k8s-openapi",
  "kube",

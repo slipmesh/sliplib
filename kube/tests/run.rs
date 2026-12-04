@@ -10,6 +10,7 @@ use kube::runtime::watcher::Event;
 use kube::{Api, ResourceExt};
 use sliplib_kube::testing::{FakeApi, node};
 use sliplib_kube::{ApiTimeouts, run, watch_one};
+use sliplib_runtime::ServeError;
 
 const TIMEOUTS: ApiTimeouts = ApiTimeouts {
     watch_secs: 1,
@@ -54,11 +55,14 @@ fn the_body_gets_this_nodes_name_and_a_client_of_the_inferred_config_and_none_wi
             TIMEOUTS,
             async move |_, _| {
                 *flag.lock().unwrap() = true;
-                Ok(())
+                Ok::<_, &str>(())
             },
         )
         .await;
-        assert!(refused.is_err());
+        assert!(
+            matches!(refused, Err(ServeError::Failed { name: "test" })),
+            "{refused:?}"
+        );
         assert!(!*called.lock().unwrap(), "body run without a node name");
 
         // SAFETY: the one other thread is libtest's main thread, which only waits for this test.
@@ -78,7 +82,7 @@ fn the_body_gets_this_nodes_name_and_a_client_of_the_inferred_config_and_none_wi
                         return Ok(());
                     }
                 }
-                anyhow::bail!("the watch ended")
+                Err("the watch ended")
             },
         )
         .await

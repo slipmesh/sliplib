@@ -6,16 +6,17 @@
 #[cfg(feature = "testing")]
 pub mod testing;
 
-use std::fmt::Debug;
+use std::env::VarError;
+use std::fmt::{self, Debug, Display};
 use std::future::Future;
 use std::time::Duration;
 
-use anyhow::Context;
 use futures::Stream;
+use kube::config::InferConfigError;
 use kube::runtime::{WatchStreamExt, watcher};
 use kube::{Api, Resource};
 use serde::de::DeserializeOwned;
-use sliplib_runtime::Shutdown;
+use sliplib_runtime::{ServeError, Shutdown};
 
 /// Where the pod is given its node's name, from `spec.nodeName` through the Downward API.
 pub const NODE_NAME: &str = "NODE_NAME";
@@ -44,33 +45,51 @@ pub struct Agent {
     pub node: String,
 }
 
+enum RunError<E> {
+    NodeName(VarError),
+    Config(InferConfigError),
+    Client(kube::Error),
+    Body(E),
+}
+
+impl<E: Display> Display for RunError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NodeName(e) => write!(
+                f,
+                "{NODE_NAME}: {e}: give it spec.nodeName through the Downward API"
+            ),
+            Self::Config(e) => write!(f, "failed to load the Kubernetes config: {e}"),
+            Self::Client(e) => write!(f, "failed to build the Kubernetes client: {e}"),
+            // `serve` logs with `{:#}`, which an `anyhow` body error needs for its whole chain.
+            Self::Body(e) => e.fmt(f),
+        }
+    }
+}
+
 /// Runs `body` under `sliplib_runtime::serve`, with a client of the inferred config and this
 /// node's name, logged once known. Setting up logging is the caller's, first in `main`.
-pub async fn run<B, Fut>(
+pub async fn run<B, Fut, E>(
     name: &'static str,
     shutdown_timeout: Duration,
     timeouts: ApiTimeouts,
     body: B,
-) -> anyhow::Result<()>
+) -> Result<(), ServeError>
 where
     B: FnOnce(Agent, Shutdown) -> Fut + Send + 'static,
-    Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    Fut: Future<Output = Result<(), E>> + Send + 'static,
+    E: Display,
 {
     sliplib_runtime::serve(name, shutdown_timeout, async move |shutdown| {
-        let node = std::env::var(NODE_NAME).with_context(|| {
-            format!("{NODE_NAME} is not set: give it spec.nodeName through the Downward API")
-        })?;
+        let node = std::env::var(NODE_NAME).map_err(RunError::NodeName)?;
         tracing::info!(name, node, "starting");
-        let config = kube::Config::infer()
+        let config = kube::Config::infer().await.map_err(RunError::Config)?;
+        let client = timeouts.client(config).map_err(RunError::Client)?;
+        body(Agent { client, node }, shutdown)
             .await
-            .context("failed to load the Kubernetes config")?;
-        let client = timeouts
-            .client(config)
-            .context("failed to build the Kubernetes client")?;
-        body(Agent { client, node }, shutdown).await
+            .map_err(RunError::Body)
     })
-    .await?;
-    Ok(())
+    .await
 }
 
 /// Every change to the one object called `name`, selected by the API server, with kube's default
@@ -87,4 +106,27 @@ where
         .fields(&format!("metadata.name={name}"))
         .timeout(timeouts.watch_secs);
     watcher(api, config).default_backoff()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt;
+
+    struct Chain;
+
+    impl fmt::Display for Chain {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(if f.alternate() {
+                "outer: inner"
+            } else {
+                "outer"
+            })
+        }
+    }
+
+    #[test]
+    fn the_bodys_error_is_logged_with_its_whole_chain() {
+        assert_eq!(format!("{:#}", RunError::Body(Chain)), "outer: inner");
+    }
 }
