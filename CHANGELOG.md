@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.36.1] - 2026-12-07
+
+### Build system 🛠️
+
+- Update rust crate kube to 5.3.0 (main) (#158)
+- Update non-major (main) (#159)
+
+### CI/CD ⚙️
+
+- Move the shared workflows to v4.0.3 (#160)
+
 ## [0.36.0] - 2026-12-04
 
 ### Breaking changes 💥
