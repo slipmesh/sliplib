@@ -30,7 +30,7 @@ indexmap = { version = "2.14.2", features = ["serde"] }
 ipnet = "2.12.3"
 # The binary picks the Kubernetes version and TLS: a library enables neither.
 k8s-openapi = "0.29.0"
-kube = { version = "5.2.0", default-features = false }
+kube = { version = "5.3.0", default-features = false }
 prometheus-client = "0.26.0"
 rand = "0.10.4"
 # The amneziawg module's generic netlink family, ours, from a release tag. Its types implement the
