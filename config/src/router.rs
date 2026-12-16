@@ -170,6 +170,8 @@ pub struct BgpPeerEntry {
     pub name: String,
     /// As BIRD's `neighbor` takes it; RFC 8950 carries IPv4 over the session.
     pub address: Ipv6Addr,
+    /// The peer is a route reflector client of this node.
+    pub rr_client: bool,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
@@ -282,6 +284,7 @@ mod tests {
                         .map(|address| BgpPeerEntry {
                             name: "east".to_string(),
                             address: address.parse().unwrap(),
+                            rr_client: false,
                         })
                         .into();
                 }),
@@ -306,8 +309,10 @@ bgp_as: 64496
 bgp_peers:
   - name: east
     address: 3fff::2
+    rr_client: true
   - name: west
     address: 3fff::3
+    rr_client: false
 router_loopback_addresses: [198.51.100.1/32, 3fff::1/128, fe80::1/64]
 bfd: {min_rx_ms: 250, min_tx_ms: 350, multiplier: 4}
 ospf: {hello_s: 5, dead_s: 20, cost: 30}
@@ -407,7 +412,7 @@ announce:
     fn a_peer_address_learn_or_announce_of_the_wrong_family_is_refused_at_its_key() {
         for (yaml, key) in [
             (
-                "bgp_peers: [{name: east, address: 198.51.100.2}]",
+                "bgp_peers: [{name: east, address: 198.51.100.2, rr_client: false}]",
                 "bgp_peers[0].address",
             ),
             ("learn: [not-a-cidr]", "learn"),
@@ -501,6 +506,8 @@ announce:
         ] {
             cases.push((key, whole.replace(line, "")));
         }
+        let peer = "bgp_peers: [{name: east, address: 3fff::2}]\n";
+        cases.push(("rr_client", whole.replace("bgp_peers: []\n", peer)));
         for (key, without) in [
             ("min_rx_ms", "min_rx_ms: 300, "),
             ("min_tx_ms", "min_tx_ms: 300, "),

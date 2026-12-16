@@ -23,6 +23,18 @@ pub enum Invalid {
     LinkLocalOutside(Ipv6Net),
     #[error("`nodes` is empty, and a network has at least one node")]
     NoNodes,
+    #[error(
+        "the node {node:?} is a client of the sessions {first:?} and {second:?}, and a node has one group of reflectors - take it out of one with `exclude`"
+    )]
+    ClientTwice {
+        node: Name,
+        first: Name,
+        second: Name,
+    },
+    #[error(
+        "the reflectors of `routing.bgp.sessions` go round, from each node to its reflector: {0} - take one of these nodes out of the `clients` it stands in"
+    )]
+    ReflectorLoop(String),
     #[error("no node is named `{0}`: the word is reserved - give the node another name")]
     ReservedName(Name),
     #[error(

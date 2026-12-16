@@ -1,7 +1,7 @@
 use crate::addressing;
 use sliplib_config::router::{InterfacePattern, Loopbacks};
 use sliplib_config::v2::network::{InterfacePrefix, Network, Node};
-use sliplib_config::v2::{File, Platform};
+use sliplib_config::v2::{File, Platform, Sessions};
 use sliplib_config::{Prefix4, Prefix6};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -47,6 +47,7 @@ pub fn link_obfuscation(link: &str) -> String {
 #[derive(Debug, Clone, Copy)]
 pub struct Mesh<'a> {
     network: &'a Network,
+    pub(crate) sessions: &'a Sessions,
     pub(crate) interface_prefix: &'a InterfacePrefix,
 }
 
@@ -70,6 +71,7 @@ impl<'a> Mesh<'a> {
             .ok_or(Error::NoInterfacePrefix)?;
         Ok(Self {
             network,
+            sessions: files.sessions(),
             interface_prefix,
         })
     }
