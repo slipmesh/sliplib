@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.37.0] - 2026-12-16
+
+### Breaking changes 💥
+
+- Add iBGP route reflector groups (#168)
+
+### Build system 🛠️
+
+- Update rust crate rand to 0.10.5 (main) (#162)
+- Keep the dependency floors and update only the lock (#163)
+- Update non-major (main) (#165)
+- Update non-major (main) (#166)
+
+### CI/CD ⚙️
+
+- Update dtolnay/rust-toolchain digest to e3de266 (main) (#164)
+
 ## [0.36.1] - 2026-12-07
 
 ### Build system 🛠️
