@@ -384,13 +384,10 @@ mod tests {
             ),
             ("node-b", &[("node-a", false)]),
         ] {
-            let held: Vec<(String, bool)> = super::bgp_peers_for(&network, node)
-                .into_iter()
-                .map(|peer| (peer.name, peer.rr_client))
-                .collect();
-            let held: Vec<(&str, bool)> = held
+            let entries = super::bgp_peers_for(&network, node);
+            let held: Vec<(&str, bool)> = entries
                 .iter()
-                .map(|(name, client)| (name.as_str(), *client))
+                .map(|peer| (peer.name.as_str(), peer.rr_client))
                 .collect();
             assert_eq!(held, peers, "{node}");
         }

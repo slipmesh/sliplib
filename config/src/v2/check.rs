@@ -32,7 +32,7 @@ pub enum Invalid {
         second: Name,
     },
     #[error(
-        "the reflectors of `routing.bgp.sessions` go round, from each node to its reflector: {0} - some node has to be on top, the client of no session"
+        "the reflectors of `routing.bgp.sessions` go round, from each node to its reflector: {0} - take one of these nodes out of the `clients` it stands in"
     )]
     ReflectorLoop(String),
     #[error("no node is named `{0}`: the word is reserved - give the node another name")]

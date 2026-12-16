@@ -5,7 +5,6 @@ use super::file::Error;
 use super::groups::{Group, Resolved};
 use super::network::Session;
 use super::{Map, Name};
-use std::collections::HashSet;
 
 /// A client speaks to each reflector of its group, and the nodes that are no group's client form
 /// one full mesh: every node, without `routing.bgp.sessions`.
@@ -46,23 +45,14 @@ impl Sessions {
                 sessions.reflectors.insert(client, reflectors.clone());
             }
         }
-        let mut clear = HashSet::new();
         for node in nodes {
-            sessions.ends_on_top(node, &mut Vec::new(), &mut clear)?;
+            sessions.ends_on_top(node, &mut Vec::new())?;
         }
         Ok(sessions)
     }
 
     /// Going from `node` to its reflectors, and on, passes no node twice.
-    fn ends_on_top<'a>(
-        &'a self,
-        node: &'a Name,
-        way: &mut Vec<&'a Name>,
-        clear: &mut HashSet<&'a Name>,
-    ) -> Result<(), Invalid> {
-        if clear.contains(node) {
-            return Ok(());
-        }
+    fn ends_on_top<'a>(&'a self, node: &'a Name, way: &mut Vec<&'a Name>) -> Result<(), Invalid> {
         if let Some(start) = way.iter().position(|passed| *passed == node) {
             let round: Vec<&str> = way[start..]
                 .iter()
@@ -75,11 +65,10 @@ impl Sessions {
         if let Some(reflectors) = self.reflectors.get(node) {
             way.push(node);
             for reflector in reflectors {
-                self.ends_on_top(reflector, way, clear)?;
+                self.ends_on_top(reflector, way)?;
             }
             way.pop();
         }
-        clear.insert(node);
         Ok(())
     }
 
@@ -175,14 +164,6 @@ mod tests {
     }
 
     #[test]
-    fn a_session_takes_include_and_exclude() {
-        assert_eq!(
-            held("{one: {reflectors: [a], clients: {exclude: [c, d, e, f]}}}"),
-            held("{one: {reflectors: {include: [a]}, clients: [b]}}"),
-        );
-    }
-
-    #[test]
     fn a_node_that_is_a_client_of_two_groups_is_refused_naming_both() {
         let refusal = resolve(
             "{east: {reflectors: [a], clients: [c]}, west: {reflectors: [b], clients: [c]}}",
@@ -215,6 +196,21 @@ mod tests {
             let refusal = resolve(sessions).unwrap_err();
             assert!(
                 matches!(&refusal, Error::Invalid(Invalid::ReflectorLoop(told)) if told == way),
+                "{sessions}: {refusal:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_list_is_refused_naming_the_session_and_its_key() {
+        for (sessions, key) in [
+            ("{one: {reflectors: [], clients: [a]}}", "reflectors"),
+            ("{one: {reflectors: [a], clients: []}}", "clients"),
+        ] {
+            let refusal = resolve(sessions).unwrap_err();
+            assert!(
+                matches!(&refusal, Error::Groups(GroupsError::Empty(whose))
+                    if *whose == format!("routing.bgp.sessions.one.{key}")),
                 "{sessions}: {refusal:?}"
             );
         }

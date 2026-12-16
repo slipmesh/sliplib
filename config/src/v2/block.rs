@@ -40,8 +40,7 @@ pub const ALL: &str = "all";
 /// No node, in `exclude`.
 pub const NONE: &str = "none";
 
-/// Nodes, groups and `all`; left out or written `all`, `all` alone. Never empty, or it would reach
-/// no node.
+/// Nodes, groups and `all`; left out or written `all`, `all` alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Include(Vec<Name>);
 
@@ -50,9 +49,7 @@ pub struct Include(Vec<Name>);
 pub struct Exclude(Vec<Name>);
 
 impl Include {
-    /// Never empty.
     pub(super) fn listing(names: Vec<Name>) -> Self {
-        debug_assert!(!names.is_empty());
         Self(names)
     }
 

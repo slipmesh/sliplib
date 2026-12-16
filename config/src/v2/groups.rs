@@ -135,10 +135,7 @@ impl Groups {
             return Err(GroupsError::Cycle(name.clone(), way.join(", ")));
         }
         let whose = format!("the group {:?}", name.as_str());
-        let selection = match &self.0[name] {
-            Group::Short(names) if names.is_empty() => return Err(GroupsError::Empty(whose)),
-            group => group.selection(),
-        };
+        let selection = self.0[name].selection();
         on_the_way.push(name.clone());
         let members = select(&selection, nodes, nodes, &whose, &mut |group| {
             self.0

@@ -476,10 +476,11 @@ Refused:
 
 Two rules of thumb, which no tool checks:
 
-- A group is a region: its nodes are linked with each other, and those links cost less than the
-  ones to other groups. [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456#section-11) asks for
-  this; otherwise two groups can choose different exits for a prefix that several nodes announce,
-  and loop a packet between them.
+- A group whose clients are no group's reflectors is a region: its nodes are linked with each
+  other, and those links cost less than the ones to other groups.
+  [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456#section-11) asks for this; otherwise two such
+  groups can choose different exits for a prefix that several nodes announce, and loop a packet
+  between them.
 - A group with a `routeros` reflector has a `talos` one too: after a link flap RouterOS has been
   seen to lose its iBGP sessions until its OSPF was restarted.
 
