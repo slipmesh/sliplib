@@ -5,6 +5,7 @@ use super::block::{Aimed, Block, PlatformBlock, Rank, VarsBlock};
 use super::check::Invalid;
 use super::groups::{Groups, GroupsError, Resolved, Selection};
 use super::network::{AMNEZIAWG, Network, WIREGUARD};
+use super::sessions::Sessions;
 use super::{Name, Platform};
 use serde::de::DeserializeOwned;
 use sliplib_yaml::{Document, Mapping, MultiDoc, Refused, Value, merge, merge_keeping};
@@ -156,7 +157,7 @@ pub enum Error {
     NoNetwork,
     #[error(transparent)]
     Invalid(#[from] Invalid),
-    /// Of the groups' own definitions.
+    /// Of the groups' own definitions, and of who a session names.
     #[error(transparent)]
     Groups(#[from] GroupsError),
     /// Of a document's `include` and `exclude`, which name the document.
@@ -800,6 +801,7 @@ pub fn check_blocks(sources: &Sources) -> Result<(), Error> {
 
 pub struct File {
     network: Network,
+    sessions: Sessions,
     laid: Value,
     network_documents: Vec<DocumentId>,
     platforms: Vec<(Platform, PlatformDocument)>,
@@ -916,6 +918,7 @@ impl File {
             }
         }
         .resolve(&nodes)?;
+        let sessions = Sessions::resolve(&network.routing.bgp.sessions, &nodes, &groups)?;
 
         let mut templates = Vec::new();
         let mut patches = Vec::new();
@@ -931,6 +934,7 @@ impl File {
         }
         Ok(Self {
             network,
+            sessions,
             laid: written,
             network_documents: networks.iter().map(|layer| layer.id).collect(),
             platforms,
@@ -943,6 +947,11 @@ impl File {
     /// What is in force under each node's `routing` and in each link's block.
     pub fn network(&self) -> &Network {
         &self.network
+    }
+
+    /// From `routing.bgp.sessions`, its names turned into nodes.
+    pub fn sessions(&self) -> &Sessions {
+        &self.sessions
     }
 
     /// The `network` documents laid over each other, a `null` kept inside a node's `routing` and a
@@ -2031,6 +2040,17 @@ mod tests {
             matches!(&refusal, Error::Invalid(invalid) if *invalid == twice),
             "{refusal:?}"
         );
+    }
+
+    #[test]
+    fn sessions_take_the_names_of_the_groups_documents() {
+        let file = file(&[
+            &network("{routing: {bgp: {sessions: {one: {reflectors: [core], clients: [all]}}}}}"),
+            "slipmesh: {kind: groups}\ncore: [node-a]\n",
+        ])
+        .unwrap();
+        assert!(file.sessions().reflects("node-a", "node-b"));
+        assert!(!file.sessions().joins("node-b", "node-c"));
     }
 
     #[test]

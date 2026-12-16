@@ -41,6 +41,18 @@ impl<'de> Deserialize<'de> for Group {
     }
 }
 
+impl Group {
+    pub(super) fn selection(&self) -> Selection {
+        match self {
+            Self::Short(names) => Selection {
+                include: Include::listing(names.clone()),
+                exclude: Exclude::default(),
+            },
+            Self::Full(selection) => selection.clone(),
+        }
+    }
+}
+
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
@@ -125,11 +137,7 @@ impl Groups {
         let whose = format!("the group {:?}", name.as_str());
         let selection = match &self.0[name] {
             Group::Short(names) if names.is_empty() => return Err(GroupsError::Empty(whose)),
-            Group::Short(names) => Selection {
-                include: Include::listing(names.clone()),
-                exclude: Exclude::default(),
-            },
-            Group::Full(selection) => selection.clone(),
+            group => group.selection(),
         };
         on_the_way.push(name.clone());
         let members = select(&selection, nodes, nodes, &whose, &mut |group| {

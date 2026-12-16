@@ -65,15 +65,18 @@ pub enum RenderError {
 
 type Result<T> = std::result::Result<T, RenderError>;
 
-/// Every other node, at its IPv6 loopback.
+/// The nodes it holds a session with, at their IPv6 loopbacks.
 pub(crate) fn bgp_peers_for(mesh: &Mesh<'_>, node_name: &str) -> Vec<BgpPeerEntry> {
     mesh.network()
         .nodes
         .iter()
-        .filter(|(name, _)| name.as_str() != node_name)
+        .filter(|(name, _)| {
+            name.as_str() != node_name && mesh.sessions.joins(node_name, name.as_str())
+        })
         .map(|(name, node)| BgpPeerEntry {
             name: name.to_string(),
             address: mesh.addresses(node).loopback.ipv6.0.addr(),
+            rr_client: mesh.sessions.reflects(node_name, name.as_str()),
         })
         .collect()
 }
@@ -368,6 +371,29 @@ mod tests {
                 ("router1", "3fff:0:0:1::4".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn a_node_peers_by_its_sessions_and_tells_which_peers_are_its_own_clients() {
+        let network =
+            example("{routing: {bgp: {sessions: {one: {reflectors: [node-a], clients: [all]}}}}}");
+        for (node, peers) in [
+            (
+                "node-a",
+                &[("node-b", true), ("node-c", true), ("router1", true)][..],
+            ),
+            ("node-b", &[("node-a", false)]),
+        ] {
+            let held: Vec<(String, bool)> = super::bgp_peers_for(&network, node)
+                .into_iter()
+                .map(|peer| (peer.name, peer.rr_client))
+                .collect();
+            let held: Vec<(&str, bool)> = held
+                .iter()
+                .map(|(name, client)| (name.as_str(), *client))
+                .collect();
+            assert_eq!(held, peers, "{node}");
+        }
     }
 
     #[test]

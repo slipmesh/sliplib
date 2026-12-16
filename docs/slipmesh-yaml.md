@@ -164,9 +164,9 @@ error. The old name leaves with the next `version`.
 
 ### Names
 
-Nodes, groups, links, a node's underlay entries, route classes and their rules are named by the
-keys of the mappings that hold them, under one rule: ASCII letters, digits, `-`, `_` and `.`, with a
-letter or a digit first and last. Names become parts of interface names, of names in a node's
+Nodes, groups, links, sessions, a node's underlay entries, route classes and their rules are named
+by the keys of the mappings that hold them, under one rule: ASCII letters, digits, `-`, `_` and `.`,
+with a letter or a digit first and last. Names become parts of interface names, of names in a node's
 routing configuration and of annotation keys, which take no more. A class name is at most 48
 characters, since it ends the key of a node annotation, which takes 63, and a node's name is bounded
 by the [interface names](#nodes) it becomes part of. No other name has a limit.
@@ -384,7 +384,7 @@ The routing over the mesh. A node holds its own value for some of these keys und
 
 | key | type | required | default | what it is |
 | --- | --- | --- | --- | --- |
-| `bgp` | mapping | yes | | Its one key, `as`, an integer from 1 to 4294967295, is the AS number of the mesh, under which the nodes speak iBGP to each other. |
+| `bgp` | mapping | yes | | [iBGP](#routingbgp): the AS number of the mesh, and who holds a session with whom. |
 | `bfd` | mapping | no | none | [BFD on the links](#routingbfd). |
 | `direct_interfaces` | list of strings | no | empty | The interfaces whose connected IPv4 networks a node announces. |
 | `learn` | list of strings | no | empty | IPv4 prefixes: a node announces the routes its kernel holds inside them. |
@@ -417,13 +417,71 @@ nothing; written before other entries, it keeps its place.
 
 **Planned:**
 
-- `routing.bgp.sessions`: named sessions, internal and external, in one place. An internal entry
-  names `reflectors` and their `clients`, for a mesh in which a session between every two nodes is
-  too many. An external one names the `nodes` that hold it and the `neighbor`, with its `as` and
-  address. A session may carry its own `as`, the number the mesh speaks to that neighbour under.
-  Without entries every node holds a session with every other, as now.
+- external entries of [`routing.bgp.sessions`](#routingbgp): one names the `nodes` that hold it and
+  the `neighbor`, with its `as` and address. A session may carry its own `as`, the number the mesh
+  speaks to that neighbour under.
 - `routing.ospf`: settings of OSPFv3, such as the default cost of a link.
 - IPv6 prefixes in `learn` and `announce`.
+
+#### `routing.bgp`
+
+| key | type | required | default | what it is |
+| --- | --- | --- | --- | --- |
+| `as` | integer | yes | | The AS number of the mesh, from 1 to 4294967295, under which the nodes speak iBGP to each other. |
+| `sessions` | mapping of name to entry | no | none | Groups of [route reflectors](https://www.rfc-editor.org/rfc/rfc4456) and their clients. |
+
+Without `sessions` every node holds a session with every other. Each entry is one group, and takes
+two keys, both required:
+
+| key | what it names |
+| --- | --- |
+| `reflectors` | The nodes that pass routes on for the group. |
+| `clients` | The nodes of the group. Its own reflectors are left out, so `clients: [all]` is every other node. |
+
+Each takes what a [group](#groups) takes: a list of nodes and groups, or a mapping with `include`
+and `exclude`; `all` is every node. Two rules give every session:
+
+- a client holds one with each reflector of its group, and each reflector passes on to it what it
+  learns;
+- the nodes that are no group's client hold one with each other. This mesh joins the groups.
+
+A fleet of one group, whose new hosts join by themselves:
+
+```yaml
+routing:
+  bgp:
+    as: 64500
+    sessions:
+      core: {reflectors: [node-a, node-b, node-c], clients: [all]}
+```
+
+A reflector of one group may be a client of another, and so on up: it then holds sessions with its
+own clients and with the reflectors above it, and the groups meet higher up. Here `east-core`,
+`east` and the others are [groups](#groups):
+
+```yaml
+sessions:
+  backbone: {reflectors: [backbone], clients: [east-core, west-core]}
+  east: {reflectors: [east-core], clients: [east]}
+  west: {reflectors: [west-core], clients: [west]}
+```
+
+A reflector is a node of either platform, and one group may mix them.
+
+Refused:
+
+- a node that is a client of two groups;
+- groups that go round: from a client to its reflectors, and on to theirs, back to a node already
+  passed.
+
+Two rules of thumb, which no tool checks:
+
+- A group is a region: its nodes are linked with each other, and those links cost less than the
+  ones to other groups. [RFC 4456](https://www.rfc-editor.org/rfc/rfc4456#section-11) asks for
+  this; otherwise two groups can choose different exits for a prefix that several nodes announce,
+  and loop a packet between them.
+- A group with a `routeros` reflector has a `talos` one too: after a link flap RouterOS has been
+  seen to lose its iBGP sessions until its OSPF was restarted.
 
 #### `routing.bfd`
 
@@ -886,11 +944,12 @@ every network it is added to: none is the Subnet-Router anycast address of IPv6
 ([RFC 4291, section 2.6.1](https://www.rfc-editor.org/rfc/rfc4291#section-2.6.1)) or the address of
 an IPv4 network.
 
-**Routing.** Every node runs OSPFv3 over its links, which carries the IPv6 loopbacks, and an iBGP
-session with every other node between those loopbacks, under `routing.bgp.as`. iBGP carries IPv4
-prefixes only: the node's IPv4 loopback, what its `direct_interfaces`, `learn` and `announce` name,
-and on `talos` whatever else the node's router template exports, such as routes the node installs
-for what runs over the mesh. With `routing.bfd`, a BFD session watches each link.
+**Routing.** Every node runs OSPFv3 over its links, which carries the IPv6 loopbacks, and iBGP
+between those loopbacks, under `routing.bgp.as`, with the peers
+[`routing.bgp.sessions`](#routingbgp) gives it: every other node where none is written. iBGP carries
+IPv4 prefixes only: the node's IPv4 loopback, what its `direct_interfaces`, `learn` and `announce`
+name, and on `talos` whatever else the node's router template exports, such as routes the node
+installs for what runs over the mesh. With `routing.bfd`, a BFD session watches each link.
 
 #### The MTU of the mesh
 

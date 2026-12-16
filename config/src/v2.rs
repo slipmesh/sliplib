@@ -6,6 +6,7 @@ mod file;
 pub mod groups;
 mod name;
 pub mod network;
+mod sessions;
 #[cfg(test)]
 mod testing;
 
@@ -20,6 +21,7 @@ pub use file::{
 };
 pub(crate) use name::is_name_character;
 pub use name::{ClassName, Name, NameError};
+pub use sessions::Sessions;
 
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};

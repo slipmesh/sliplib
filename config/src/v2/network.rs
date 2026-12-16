@@ -1,6 +1,7 @@
 //! The `network` document. Every type refuses an unknown key. From the loader, a node's `routing`
 //! and a link's block hold what is in force: their own laid over the network's.
 
+use super::groups::Group;
 use super::name::is_name_character;
 use super::{ClassName, Map, Name, Platform, unique_keys};
 use crate::router::InterfacePattern;
@@ -67,6 +68,16 @@ pub struct Routing {
 pub struct Bgp {
     #[serde(rename = "as")]
     pub number: NonZeroU32,
+    /// Each a group of route reflectors and their clients.
+    #[serde(default, deserialize_with = "unique_keys")]
+    pub sessions: Map<Name, Session>,
+}
+
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Session {
+    pub reflectors: Group,
+    pub clients: Group,
 }
 
 // BIRD's defaults call a session dead after ~500 ms, too short over long tunnels where a stall is
@@ -613,6 +624,8 @@ mod tests {
             "{addressing: {tunnel: {color: red}}}",
             "{routing: {color: red}}",
             "{routing: {bgp: {color: red}}}",
+            "{routing: {bgp: {sessions: {east: {reflectors: [node-a], clients: [node-b], \
+             color: red}}}}}",
             "{routing: {bfd: {color: red}}}",
             "{routing: {classes: {egress: {color: red}}}}",
             "{routing: {classes: {egress: {rules: {egress: {color: red}}}}}}",
@@ -653,6 +666,11 @@ mod tests {
             &["mesh", "links", "a-b", "amneziawg", "port"],
         ] {
             assert!(left_out(path).is_err(), "{path:?}");
+        }
+        // The example writes no session.
+        for session in ["{reflectors: [node-a]}", "{clients: [node-a]}"] {
+            let overlay = format!("{{routing: {{bgp: {{sessions: {{east: {session}}}}}}}}}");
+            assert!(with(&overlay).is_err(), "{session}");
         }
     }
 
@@ -891,8 +909,10 @@ transit:
     fn two_keys_of_one_mapping_of_the_network_that_read_as_one_name_are_refused() {
         let node = NODE.replace("0.0.0.9", "0.0.0.10");
         let link = "{type: wireguard, ends: {node-a: {}, router1: {}}, wireguard: {port: 1}}";
+        let session = "{reflectors: [node-a], clients: [node-b]}";
         for overlay in [
             format!("{{nodes: {{1.0: {NODE}, 1: {node}}}}}"),
+            format!("{{routing: {{bgp: {{sessions: {{1.0: {session}, 1: {session}}}}}}}}}"),
             "{routing: {classes: {1.0: {protocol: 160}, 1: {protocol: 161}}}}".to_owned(),
             "{nodes: {node-a: {underlay: {1.0: {}, 1: {}}}}}".to_owned(),
             format!("{{mesh: {{links: {{1.0: {link}, 1: {link}}}}}}}"),
