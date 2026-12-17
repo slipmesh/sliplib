@@ -6,6 +6,7 @@ pub use sliplib_net::mtu::MESH_MTU_ANNOTATION as MESH_MTU;
 
 pub const NAMESPACE: &str = "slipmesh.net/";
 pub const INTERFACE_PREFIX_MESH: &str = "slipmesh.net/interface_prefix.mesh";
+pub const UPLINK_MARK: &str = "slipmesh.net/uplink_mark";
 
 /// The kernel protocol number of the routes of `class`.
 pub fn route_proto_id(class: &str) -> String {

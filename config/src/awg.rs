@@ -28,6 +28,9 @@ pub struct InterfaceEntry {
     /// Unset leaves the kernel's default for a new interface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mtu: Option<u32>,
+    /// Unset sends none, and the mark the device has stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fwmark: Option<u32>,
     pub peers: Vec<PeerEntry>,
 }
 
@@ -168,6 +171,7 @@ mod tests {
             private_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
             obfuscation: Obfuscation::default(),
             mtu: None,
+            fwmark: None,
             peers: vec![],
         }
     }
@@ -218,6 +222,17 @@ mod tests {
         assert_eq!(cfg.interfaces[0].mtu, Some(1420));
         let unset = awg(vec![iface("mesh-a")]);
         assert!(!sliplib_yaml::to_string(&unset).unwrap().contains("mtu"));
+    }
+
+    #[test]
+    fn a_fwmark_is_read_when_given_and_left_out_when_not() {
+        let yaml = "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    \
+                    addresses: []\n    private_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    \
+                    obfuscation: {}\n    fwmark: 1048576\n    peers: []\n";
+        let cfg: AwgConfig = sliplib_yaml::from_str(yaml).unwrap();
+        assert_eq!(cfg.interfaces[0].fwmark, Some(1_048_576));
+        let unset = awg(vec![iface("mesh-a")]);
+        assert!(!sliplib_yaml::to_string(&unset).unwrap().contains("fwmark"));
     }
 
     #[test]

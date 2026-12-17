@@ -248,7 +248,8 @@ async fn sync_peers(
     .await
 }
 
-/// The device's private key, listen port and obfuscation params as the kernel is sent them.
+/// The device's private key, listen port, firewall mark if set, and obfuscation params as the
+/// kernel is sent them.
 fn identity_attrs(iface: &InterfaceEntry) -> Result<Vec<AmneziaWireguardAttribute>, Error> {
     let invalid = |key| {
         move |reason| Error::Key {
@@ -264,6 +265,9 @@ fn identity_attrs(iface: &InterfaceEntry) -> Result<Vec<AmneziaWireguardAttribut
         ),
         AmneziaWireguardAttribute::ListenPort(iface.listen_port),
     ];
+    if let Some(fwmark) = iface.fwmark {
+        device_attrs.push(AmneziaWireguardAttribute::Fwmark(fwmark));
+    }
     push_obfuscation_attrs(&mut device_attrs, &iface.obfuscation)
         .map_err(invalid("header_protection_key"))?;
     Ok(device_attrs)
@@ -283,7 +287,7 @@ fn check(iface: &InterfaceEntry) -> Result<Vec<AmneziaWireguardAttribute>, Error
     identity_attrs(iface)
 }
 
-/// Sets the device's private key, listen port, and obfuscation params. Idempotent and cheap to
+/// Sets the device's private key, listen port, firewall mark, and obfuscation params. Idempotent and cheap to
 /// call unconditionally every run - nothing about identity changes at runtime within one process.
 async fn set_identity(
     awg: &mut AwgClient,
@@ -590,6 +594,7 @@ mod tests {
             private_key: encode_key(&KEY).as_str().into(),
             obfuscation,
             mtu: None,
+            fwmark: None,
             peers: vec![],
         }
     }
@@ -653,6 +658,23 @@ mod tests {
         push_obfuscation_attrs(&mut expected, &obfuscation).unwrap();
         assert!(expected.contains(&AmneziaWireguardAttribute::Jc(4)));
         assert_eq!(check(&interface("awg-a", obfuscation)).unwrap(), expected);
+    }
+
+    #[test]
+    fn the_identity_carries_the_fwmark_when_set_and_none_when_not() {
+        let unset = check(&interface("awg-a", Obfuscation::default())).unwrap();
+        assert!(
+            !unset
+                .iter()
+                .any(|attr| matches!(attr, AmneziaWireguardAttribute::Fwmark(_)))
+        );
+        let mut marked = interface("awg-a", Obfuscation::default());
+        marked.fwmark = Some(0x10_0000);
+        assert!(
+            check(&marked)
+                .unwrap()
+                .contains(&AmneziaWireguardAttribute::Fwmark(0x10_0000))
+        );
     }
 
     #[tokio::test]
