@@ -35,7 +35,7 @@ routing:
       rules:
         # Replies to connections that came in through a node's uplink leave through it, past
         # table 152. The reference firewall template marks those connections; this example's
-        # does not.
+        # does not. So do the links' own outer packets, which their interfaces mark.
         uplink-replies:
           priority: 1000
           mark: 0x100000/0x100000

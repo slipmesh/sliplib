@@ -957,8 +957,8 @@ installs for what runs over the mesh. With `routing.bfd`, a BFD session watches 
 
 On `talos`, every link's interface puts the mark of the rule `uplink-replies` of the class
 `egress`, without its mask, on its own outer packets, so that they leave by `main` whatever the
-`egress` table holds. Without the class, the rule or its mark the interface has none. `routeros`
-does not serve it.
+`egress` table holds. Without the class, the rule or its mark none is set, and an interface that
+has one keeps it. `routeros` does not serve it.
 
 #### The MTU of the mesh
 
