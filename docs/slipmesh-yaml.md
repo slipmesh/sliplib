@@ -565,9 +565,9 @@ On `talos` each rule is a `RoutingRuleConfig` document of the node's machine con
 by its priority and naming no destination, which Talos makes into a rule of each family. A `patch`
 holding a `RoutingRuleConfig` of a rule's priority is refused by the generator.
 
-The rule `uplink-replies` of the class `egress` marks the replies a pool node sends out through
-its uplink. A node is told its mark, without the mask, as the annotation `slipmesh.net/uplink_mark`,
-so that the roadwarriors agent can give it to the pool interfaces.
+The rule `uplink-replies` of the class `egress` sends the marked packets of a node out through its
+uplink, by table `main`. A node is told the rule's mark, without the mask, as the annotation
+`slipmesh.net/uplink_mark`, so that the roadwarriors agent can give it to the pool interfaces.
 
 ### `nodes`
 

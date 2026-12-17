@@ -287,8 +287,9 @@ fn check(iface: &InterfaceEntry) -> Result<Vec<AmneziaWireguardAttribute>, Error
     identity_attrs(iface)
 }
 
-/// Sets the device's private key, listen port, firewall mark, and obfuscation params. Idempotent and cheap to
-/// call unconditionally every run - nothing about identity changes at runtime within one process.
+/// Sets the device's private key, listen port, firewall mark if set, and obfuscation params.
+/// Idempotent and cheap to call unconditionally every run - nothing about identity changes at
+/// runtime within one process.
 async fn set_identity(
     awg: &mut AwgClient,
     identity: Vec<AmneziaWireguardAttribute>,
