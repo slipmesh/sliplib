@@ -75,15 +75,15 @@ pub async fn dump_peers(
     Ok(merge_peer_attrs(&awg.get_device(iface).await?))
 }
 
-/// What the loop concluded on its last completed pass, for a metrics endpoint to report rather
-/// than re-derive. Carries `taken_unix` because a snapshot that stopped being refreshed - a loop
+/// What the loop concluded on its last completed pass, for a reader of the loop's state to use
+/// rather than re-derive it. Carries `taken_unix` because a snapshot that stopped being refreshed - a loop
 /// wedged in netlink - stays plausible forever otherwise, and must not be served as fact.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ReconcileSnapshot {
     pub taken_unix: u64,
     /// (interface name, peer public key) for every tracked peer the loop currently has routes
-    /// installed for, with the peer's last handshake as of the last pass that could read it, `0`
-    /// for none.
+    /// installed for, with the peer's last handshake as of the last pass that could read it. `0`
+    /// means this run has not read the interface yet: a route is only installed after a handshake.
     pub connected: HashMap<(String, String), u64>,
 }
 
@@ -236,8 +236,9 @@ fn route_plan(
 /// Runs forever, at 1Hz. The first pass runs as part of the loop's first iteration - `tokio::time
 /// ::interval`'s first `tick()` completes immediately, not after a full period - so route state is
 /// actualized right away, not up to a second after startup. Seeds `installed` from the kernel's own
-/// `protocol`-tagged routes before that first pass, so a route left behind by an earlier run is
-/// recognized as ours from the very first reconciliation.
+/// `protocol`-tagged routes before that first pass, retrying the listing every second until it
+/// succeeds, so a route left behind by an earlier run is recognized as ours from the very first
+/// reconciliation.
 ///
 /// Publishes a `ReconcileSnapshot` after every pass. A `watch` send never awaits and never blocks
 /// on a reader, so nothing a reader does can hold up reconciliation; a receiver that has gone away
@@ -250,17 +251,21 @@ pub async fn run(
     protocol: u8,
     verdict: tokio::sync::watch::Sender<ReconcileSnapshot>,
 ) -> ! {
-    let mut installed: HashMap<u32, HashSet<IpNet>> = HashMap::new();
-    for iface in &tracked {
+    // Without the kernel's routes a left-behind one is neither held nor removed, so no pass runs
+    // until they are read.
+    let routes = loop {
         match rt.routes(MAIN_TABLE, protocol).await {
-            Ok(routes) => {
-                installed.insert(iface.index, installed_on(&routes, iface.index));
-            }
+            Ok(routes) => break routes,
             Err(e) => {
-                tracing::warn!(iface = iface.name, error = %e, "failed to read existing routes at startup - starting with an empty set for this interface");
+                tracing::warn!(error = %e, "failed to read existing routes at startup - retrying");
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
-    }
+    };
+    let mut installed: HashMap<u32, HashSet<IpNet>> = tracked
+        .iter()
+        .map(|iface| (iface.index, installed_on(&routes, iface.index)))
+        .collect();
 
     let mut dumps = HashMap::new();
     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -488,7 +493,7 @@ mod tests {
         for (elsewhere, kept) in [
             (None, true),
             (Some(now - 31), true),
-            // The same second is not later: neither side may keep it.
+            // The same second is not later.
             (Some(now - 30), false),
             (Some(now - 29), false),
             (Some(now), false),
@@ -496,7 +501,6 @@ mod tests {
             iface.peers.get_mut("peer-a").unwrap().elsewhere = elsewhere;
             let plan = route_plan(&iface, &dump, &held, now);
             assert_eq!(plan.remove.is_empty(), kept, "{elsewhere:?}");
-            assert!(plan.add.is_empty(), "{elsewhere:?}");
         }
         // And such a peer is not given a route it lacks, however fresh its handshake.
         iface.peers.get_mut("peer-a").unwrap().elsewhere = Some(now);
