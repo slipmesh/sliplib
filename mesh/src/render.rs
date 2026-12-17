@@ -8,7 +8,7 @@ use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
 use sliplib_config::router::{
     AnnounceEntry, BfdSettings, BgpPeerEntry, Loopbacks, NodeIdentity, OspfSettings, RouterConfig,
 };
-use sliplib_config::v2::network::{LinkKind, Node};
+use sliplib_config::v2::network::{LinkKind, Node, uplink_mark};
 use sliplib_config::v2::{Name, Platform};
 use sliplib_config::{Obfuscation, ObfuscationError, Prefix, Range};
 use sliplib_net::Ipv6Net;
@@ -159,6 +159,7 @@ fn mesh_interfaces_for(
 
     // Before the links: what refuses the mesh MTU stops a node on no link too.
     let mtu = crate::mtu::mesh_mtu(mesh)?;
+    let fwmark = uplink_mark(&mesh.network().routing.classes);
     // Only a node on no link has none.
     let Some(own_private_key) = own_private_key else {
         return Ok(Vec::new());
@@ -198,7 +199,7 @@ fn mesh_interfaces_for(
             private_key: own_private_key.clone(),
             obfuscation,
             mtu,
-            fwmark: None,
+            fwmark,
             peers: vec![PeerEntry {
                 public_key: peer_private_key.public_key().map_err(key_of(peer_name))?,
                 name: Some(peer_name.to_owned()),
@@ -610,6 +611,25 @@ mod tests {
 
     fn peer_keepalive(network: &Mesh<'_>, node: &str, peer: &str) -> Option<Range<u16>> {
         mesh_interface(network, node, peer).peers[0].persistent_keepalive
+    }
+
+    #[test]
+    fn every_link_carries_the_uplink_mark_of_the_network_and_none_without_one() {
+        let marked = example("{}");
+        for (node, peer) in [
+            ("node-a", "node-b"),
+            ("node-b", "node-a"),
+            ("node-a", "router1"),
+            ("node-c", "node-a"),
+        ] {
+            assert_eq!(
+                mesh_interface(&marked, node, peer).fwmark,
+                Some(0x10_0000),
+                "{node} to {peer}"
+            );
+        }
+        let unmarked = example("{routing: {classes: {egress: null}}}");
+        assert_eq!(mesh_interface(&unmarked, "node-a", "node-b").fwmark, None);
     }
 
     #[test]

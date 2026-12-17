@@ -729,9 +729,6 @@ Refused:
 - Type `ethernet`: an interface the node already has, and two ends or more, as on a VLAN. The tool
   creates nothing and only runs routing over it.
 - A link's own `routing`, such as the OSPF cost and BFD of that link, and its own `mtu`.
-- `mesh.<type>.fwmark`, and the same key in a link's block: the mark an interface puts on its own
-  outer packets, by which the node's routing rules and firewall tell them apart. A string, `0x` and
-  hexadecimal digits. Not served on `routeros`.
 - A preshared key of a link: a secret in the block of its type, the same on both ends, which
   `slipmesh mint` creates.
 
@@ -955,6 +952,13 @@ between those loopbacks, under `routing.bgp.as`, with the peers
 IPv4 prefixes only: the node's IPv4 loopback, what its `direct_interfaces`, `learn` and `announce`
 name, and on `talos` whatever else the node's router template exports, such as routes the node
 installs for what runs over the mesh. With `routing.bfd`, a BFD session watches each link.
+
+#### The mark of the links
+
+On `talos`, every link's interface puts the mark of the rule `uplink-replies` of the class
+`egress`, without its mask, on its own outer packets, so that they leave by `main` whatever the
+`egress` table holds. Without the class, the rule or its mark the interface has none. `routeros`
+does not serve it.
 
 #### The MTU of the mesh
 
@@ -1197,7 +1201,7 @@ documentation.
 
 | part | `slipmesh` writes | on `talos`, `slipmesh-taloscfg` | on `routeros`, `slipmesh-routeros` |
 | --- | --- | --- | --- |
-| `addressing`, `nodes`, `mesh` | keys, obfuscation, the reference value | Links of both types: the node's link interfaces with their obfuscation, keepalive, addresses and MTU; the node's annotations. | Links of type `wireguard`, the only type it serves: interfaces, peers with their keepalive, addresses, MTU. |
+| `addressing`, `nodes`, `mesh` | keys, obfuscation, the reference value | Links of both types: the node's link interfaces with their obfuscation, keepalive, addresses, MTU and firewall mark; the node's annotations. | Links of type `wireguard`, the only type it serves: interfaces, peers with their keepalive, addresses, MTU. |
 | `routing.bgp` | | OSPFv3 and iBGP. | The same. |
 | `routing.direct_interfaces`, `learn`, `announce` | | As the router template has it. The reference one announces the connected networks of the interfaces, the kernel routes inside `learn`, and `announce` as written. | The connected networks of matching interfaces, the connected networks inside `learn`, and `announce` as written. |
 | `routing.bfd` | | A BFD session on every link. | The same. |
