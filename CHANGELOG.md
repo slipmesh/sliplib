@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.38.0] - 2026-12-17
+
+### Added ✨
+
+- Carry a firewall mark on an awg interface and name the uplink mark annotation (#170)
+
 ## [0.37.0] - 2026-12-16
 
 ### Breaking changes 💥
