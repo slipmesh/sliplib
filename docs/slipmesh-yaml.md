@@ -565,6 +565,10 @@ On `talos` each rule is a `RoutingRuleConfig` document of the node's machine con
 by its priority and naming no destination, which Talos makes into a rule of each family. A `patch`
 holding a `RoutingRuleConfig` of a rule's priority is refused by the generator.
 
+The rule `uplink-replies` of the class `egress` sends the marked packets of a node out through its
+uplink, by table `main`. A node is told the rule's mark, without the mask, as the annotation
+`slipmesh.net/uplink_mark`, so that the roadwarriors agent can give it to the pool interfaces.
+
 ### `nodes`
 
 The nodes of the network, a mapping by name with at least one entry.
@@ -1206,7 +1210,9 @@ documentation.
 
 On `talos` the generator tells a node these values as annotations under `slipmesh.net/`:
 `interface_prefix.mesh`; `route_proto_id.<name>` and `route_table.<name>` for each route class;
-and `mesh_mtu`, the MTU of the mesh as computed.
+`mesh_mtu`, the MTU of the mesh as computed; and `uplink_mark`, the mark of the rule
+`uplink-replies` of the class `egress`, in decimal and without its mask, which is left out where
+the node has no such class, rule or mark.
 
 ## Example
 

@@ -198,6 +198,7 @@ fn mesh_interfaces_for(
             private_key: own_private_key.clone(),
             obfuscation,
             mtu,
+            fwmark: None,
             peers: vec![PeerEntry {
                 public_key: peer_private_key.public_key().map_err(key_of(peer_name))?,
                 name: Some(peer_name.to_owned()),
