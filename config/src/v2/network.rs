@@ -110,6 +110,14 @@ pub struct Bfd {
     pub multiplier: NonZeroU8,
 }
 
+/// The mark of the rule `uplink-replies` of the class `egress`, without its mask: what a node's
+/// interfaces put on their own outer packets so that they leave by `main`. None without the
+/// class, the rule or its mark.
+pub fn uplink_mark(classes: &Map<ClassName, Class>) -> Option<u32> {
+    let rule = classes.get("egress")?.rules.get("uplink-replies")?;
+    Some(rule.mark?.value.get())
+}
+
 /// A class of routes: their kernel protocol number, table and rules.
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -921,6 +929,35 @@ transit:
             let refused = with(&overlay).unwrap_err();
             let twice = NameError::Twice("1".to_owned()).to_string();
             assert!(refused.contains(&twice), "{overlay}: {refused}");
+        }
+    }
+
+    fn uplink_mark_of(classes: &str) -> Option<u32> {
+        uplink_mark(&sliplib_yaml::from_str(classes).unwrap())
+    }
+
+    #[test]
+    fn the_uplink_mark_is_the_value_of_the_uplink_replies_rule_of_egress_without_its_mask() {
+        let rule = |mark: &str| {
+            format!(
+                "{{egress: {{protocol: 152, rules: {{uplink-replies: {{priority: 1000, mark: \"{mark}\"}}}}}}}}"
+            )
+        };
+        assert_eq!(uplink_mark_of(&rule("0x100000/0x100000")), Some(0x10_0000));
+        assert_eq!(uplink_mark_of(&rule("0x100000")), Some(0x10_0000));
+        assert_eq!(uplink_mark_of(&rule("0x100001/0x100000")), Some(0x10_0001));
+    }
+
+    #[test]
+    fn there_is_no_uplink_mark_without_the_class_the_rule_or_its_mark() {
+        for classes in [
+            "{}",
+            "{transit: {protocol: 153, rules: {uplink-replies: {priority: 1000, mark: \"0x100000\"}}}}",
+            "{egress: {protocol: 152}}",
+            "{egress: {protocol: 152, rules: {other: {priority: 1000, mark: \"0x100000\"}}}}",
+            "{egress: {protocol: 152, rules: {uplink-replies: {priority: 1000}}}}",
+        ] {
+            assert_eq!(uplink_mark_of(classes), None, "{classes}");
         }
     }
 }
