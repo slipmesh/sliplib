@@ -26,9 +26,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub struct TrackedInterface {
     pub name: String,
     pub index: u32,
-    /// public_key (base64) -> allowed_ips, only for peers with an explicit `allowed_ips` in the
+    /// public_key (base64) -> the peer, only for peers with an explicit `allowed_ips` in the
     /// config.
-    pub peers: HashMap<String, Vec<IpNet>>,
+    pub peers: HashMap<String, TrackedPeer>,
+}
+
+/// A tracked peer: the routes it brings, and when it connected on another node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackedPeer {
+    pub allowed_ips: Vec<IpNet>,
+    /// Unix seconds. Set, the peer's routes stay only while its handshake is later than this time:
+    /// an earlier one belongs to a connection the peer has since left.
+    pub elsewhere: Option<u64>,
 }
 
 /// A clock before 1970 reads as 0.
@@ -66,15 +75,16 @@ pub async fn dump_peers(
     Ok(merge_peer_attrs(&awg.get_device(iface).await?))
 }
 
-/// What the loop concluded on its last completed pass, for a metrics endpoint to report rather
-/// than re-derive. Carries `taken_unix` because a snapshot that stopped being refreshed - a loop
+/// What the loop concluded on its last completed pass, for a reader of the loop's state to use
+/// rather than re-derive it. Carries `taken_unix` because a snapshot that stopped being refreshed - a loop
 /// wedged in netlink - stays plausible forever otherwise, and must not be served as fact.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ReconcileSnapshot {
     pub taken_unix: u64,
     /// (interface name, peer public key) for every tracked peer the loop currently has routes
-    /// installed for.
-    pub connected: HashSet<(String, String)>,
+    /// installed for, with the peer's last handshake as of the last pass that could read it. `0`
+    /// means this run has not read the interface yet: a route is only installed after a handshake.
+    pub connected: HashMap<(String, String), u64>,
 }
 
 /// A peer counts as connected only when *every* one of its `allowed_ips` is installed - not when
@@ -84,18 +94,24 @@ pub struct ReconcileSnapshot {
 fn snapshot_from(
     tracked: &[TrackedInterface],
     installed: &HashMap<u32, HashSet<IpNet>>,
+    dumps: &HashMap<u32, HashMap<String, PeerStats>>,
     now: u64,
 ) -> ReconcileSnapshot {
-    let mut connected = HashSet::new();
+    let mut connected = HashMap::new();
     for iface in tracked {
         let entry = installed.get(&iface.index);
-        for (public_key, allowed_ips) in &iface.peers {
-            let all_installed = !allowed_ips.is_empty()
-                && allowed_ips
+        for (public_key, peer) in &iface.peers {
+            let all_installed = !peer.allowed_ips.is_empty()
+                && peer
+                    .allowed_ips
                     .iter()
                     .all(|cidr| entry.is_some_and(|e| e.contains(cidr)));
             if all_installed {
-                connected.insert((iface.name.clone(), public_key.clone()));
+                let handshake = dumps
+                    .get(&iface.index)
+                    .and_then(|dump| dump.get(public_key))
+                    .map_or(0, |stats| stats.last_handshake);
+                connected.insert((iface.name.clone(), public_key.clone()), handshake);
             }
         }
     }
@@ -111,6 +127,7 @@ async fn reconcile_pass(
     tracked: &[TrackedInterface],
     protocol: u8,
     installed: &mut HashMap<u32, HashSet<IpNet>>,
+    dumps: &mut HashMap<u32, HashMap<String, PeerStats>>,
 ) {
     let now = now_unix();
     for iface in tracked {
@@ -124,6 +141,7 @@ async fn reconcile_pass(
 
         let entry = installed.entry(iface.index).or_default();
         let plan = route_plan(iface, &peers, entry, now);
+        dumps.insert(iface.index, peers);
         for cidr in plan.add {
             if let Err(e) = rt.route_replace(&route(iface.index, cidr, protocol)).await {
                 tracing::warn!(iface = iface.name, %cidr, error = %e, "failed to install route");
@@ -170,7 +188,16 @@ fn is_fresh(stats: &PeerStats, now: u64) -> bool {
     stats.last_handshake > 0 && now.saturating_sub(stats.last_handshake) < STALE_SECS
 }
 
-/// What a pass changes: the routes of fresh peers it does not hold, and every other it holds.
+/// Fresh, and later than the peer's connection elsewhere, if it has one.
+fn keeps_routes(peer: &TrackedPeer, stats: &PeerStats, now: u64) -> bool {
+    is_fresh(stats, now)
+        && peer
+            .elsewhere
+            .is_none_or(|elsewhere| stats.last_handshake > elsewhere)
+}
+
+/// What a pass changes: the routes of peers that keep theirs it does not hold, and every other it
+/// holds.
 #[derive(Debug, PartialEq, Eq)]
 struct RoutePlan {
     add: BTreeSet<IpNet>,
@@ -186,11 +213,11 @@ fn route_plan(
     let fresh: HashSet<&IpNet> = iface
         .peers
         .iter()
-        .filter(|(public_key, _)| {
+        .filter(|(public_key, peer)| {
             dump.get(*public_key)
-                .is_some_and(|stats| is_fresh(stats, now))
+                .is_some_and(|stats| keeps_routes(peer, stats, now))
         })
-        .flat_map(|(_, allowed_ips)| allowed_ips)
+        .flat_map(|(_, peer)| &peer.allowed_ips)
         .collect();
     RoutePlan {
         add: fresh
@@ -209,8 +236,9 @@ fn route_plan(
 /// Runs forever, at 1Hz. The first pass runs as part of the loop's first iteration - `tokio::time
 /// ::interval`'s first `tick()` completes immediately, not after a full period - so route state is
 /// actualized right away, not up to a second after startup. Seeds `installed` from the kernel's own
-/// `protocol`-tagged routes before that first pass, so a route left behind by an earlier run is
-/// recognized as ours from the very first reconciliation.
+/// `protocol`-tagged routes before that first pass, retrying the listing every second until it
+/// succeeds, so a route left behind by an earlier run is recognized as ours from the very first
+/// reconciliation.
 ///
 /// Publishes a `ReconcileSnapshot` after every pass. A `watch` send never awaits and never blocks
 /// on a reader, so nothing a reader does can hold up reconciliation; a receiver that has gone away
@@ -223,23 +251,36 @@ pub async fn run(
     protocol: u8,
     verdict: tokio::sync::watch::Sender<ReconcileSnapshot>,
 ) -> ! {
-    let mut installed: HashMap<u32, HashSet<IpNet>> = HashMap::new();
-    for iface in &tracked {
+    // Without the kernel's routes a left-behind one is neither held nor removed, so no pass runs
+    // until they are read.
+    let routes = loop {
         match rt.routes(MAIN_TABLE, protocol).await {
-            Ok(routes) => {
-                installed.insert(iface.index, installed_on(&routes, iface.index));
-            }
+            Ok(routes) => break routes,
             Err(e) => {
-                tracing::warn!(iface = iface.name, error = %e, "failed to read existing routes at startup - starting with an empty set for this interface");
+                tracing::warn!(error = %e, "failed to read existing routes at startup - retrying");
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
-    }
+    };
+    let mut installed: HashMap<u32, HashSet<IpNet>> = tracked
+        .iter()
+        .map(|iface| (iface.index, installed_on(&routes, iface.index)))
+        .collect();
 
+    let mut dumps = HashMap::new();
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
         tick.tick().await;
-        reconcile_pass(&rt, &mut awg, &tracked, protocol, &mut installed).await;
-        let _ = verdict.send(snapshot_from(&tracked, &installed, now_unix()));
+        reconcile_pass(
+            &rt,
+            &mut awg,
+            &tracked,
+            protocol,
+            &mut installed,
+            &mut dumps,
+        )
+        .await;
+        let _ = verdict.send(snapshot_from(&tracked, &installed, &dumps, now_unix()));
     }
 }
 
@@ -316,7 +357,10 @@ mod tests {
                 .map(|(k, cidrs)| {
                     (
                         (*k).to_string(),
-                        cidrs.iter().map(|c| c.parse().unwrap()).collect(),
+                        TrackedPeer {
+                            allowed_ips: cidrs.iter().map(|c| c.parse().unwrap()).collect(),
+                            elsewhere: None,
+                        },
                     )
                 })
                 .collect(),
@@ -358,17 +402,37 @@ mod tests {
             let snap = snapshot_from(
                 &[tracked(4, &[("peer-a", allowed)])],
                 &installed,
+                &HashMap::new(),
                 1_700_000_000,
             );
             assert_eq!(snap.taken_unix, 1_700_000_000);
             assert_eq!(
                 snap.connected
-                    .contains(&("iface4".to_string(), "peer-a".to_string())),
+                    .contains_key(&("iface4".to_string(), "peer-a".to_string())),
                 connected,
                 "{allowed:?}"
             );
             assert!(connected || snap.connected.is_empty(), "{allowed:?}");
         }
+    }
+
+    #[test]
+    fn a_connected_peer_comes_with_the_last_handshake_of_the_pass_and_none_as_zero() {
+        let routes: &[&str] = &["203.0.113.1/32"];
+        let iface = tracked(4, &[("peer-a", routes), ("peer-b", &["203.0.113.2/32"])]);
+        let installed = installed(4, &["203.0.113.1/32", "203.0.113.2/32"]);
+        let dumps = HashMap::from([(
+            4,
+            HashMap::from([("peer-a".to_string(), handshake_secs_ago(1_700_000_000, 7))]),
+        )]);
+        let snap = snapshot_from(&[iface], &installed, &dumps, 1_700_000_000);
+        assert_eq!(
+            snap.connected,
+            HashMap::from([
+                (("iface4".to_string(), "peer-a".to_string()), 1_699_999_993),
+                (("iface4".to_string(), "peer-b".to_string()), 0),
+            ])
+        );
     }
 
     fn handshake_secs_ago(now: u64, ago: u64) -> PeerStats {
@@ -417,6 +481,33 @@ mod tests {
                 add: set(&["203.0.113.2/32"]),
                 remove: set(&["198.51.100.1/32", "203.0.113.3/32", "203.0.113.4/32"]),
             }
+        );
+    }
+
+    #[test]
+    fn a_peer_connected_elsewhere_keeps_its_routes_only_while_its_handshake_is_later() {
+        let now = 1_700_000_000;
+        let mut iface = tracked(4, &[("peer-a", &["203.0.113.1/32"])]);
+        let held: HashSet<IpNet> = ["203.0.113.1/32".parse().unwrap()].into();
+        let dump = HashMap::from([("peer-a".to_string(), handshake_secs_ago(now, 30))]);
+        for (elsewhere, kept) in [
+            (None, true),
+            (Some(now - 31), true),
+            // The same second is not later.
+            (Some(now - 30), false),
+            (Some(now - 29), false),
+            (Some(now), false),
+        ] {
+            iface.peers.get_mut("peer-a").unwrap().elsewhere = elsewhere;
+            let plan = route_plan(&iface, &dump, &held, now);
+            assert_eq!(plan.remove.is_empty(), kept, "{elsewhere:?}");
+        }
+        // And such a peer is not given a route it lacks, however fresh its handshake.
+        iface.peers.get_mut("peer-a").unwrap().elsewhere = Some(now);
+        assert!(
+            route_plan(&iface, &dump, &HashSet::new(), now)
+                .add
+                .is_empty()
         );
     }
 }
