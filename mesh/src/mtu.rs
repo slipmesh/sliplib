@@ -3,7 +3,7 @@
 //! the MTU, so a full-size packet has none. A fragmented outer packet takes TCP down to a few
 //! Mbit/s.
 
-use crate::network::{Mesh, UnknownNode};
+use crate::network::Mesh;
 use sliplib_config::v2::network::{Family, Link, Node};
 use sliplib_net::mtu::MIN_IPV6_MTU;
 
@@ -35,8 +35,6 @@ pub enum MtuError {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LinkError {
-    #[error(transparent)]
-    UnknownNode(#[from] UnknownNode),
     #[error(
         "the endpoints of {0:?} and {1:?} differ in address family, so which one carries the link depends on who starts the handshake"
     )]
@@ -95,8 +93,8 @@ pub(crate) fn underlay_mtu(node: &Node) -> u32 {
 
 /// The largest MTU a full-size packet crosses `link` at unfragmented.
 fn link_limit(mesh: &Mesh<'_>, link: &Link) -> Result<u32, LinkError> {
-    let [a, b] = link.ends.each_ref().map(|end| end.as_str());
-    let ends = [(a, mesh.node(a)?), (b, mesh.node(b)?)];
+    let nodes = &mesh.network().nodes;
+    let ends = link.ends.each_ref().map(|end| (end.as_str(), &nodes[end]));
     let ip_header = match link_family(ends)? {
         Family::Ipv4 => 20,
         Family::Ipv6 => 40,

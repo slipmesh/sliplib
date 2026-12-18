@@ -1,30 +1,17 @@
 //! Addresses a node's `node_id` gives: `network | node_id`.
 
+use sliplib_net::{Ipv4Net, Ipv6Net};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-fn node_id_bits(node_id: Ipv4Addr) -> u32 {
-    u32::from(node_id)
-}
-
 /// The low bits of `node_id` in the host part.
-pub fn ipv4_in(network: Ipv4Addr, prefix_len: u8, node_id: Ipv4Addr) -> Ipv4Addr {
-    let mask: u32 = if prefix_len == 0 {
-        0
-    } else {
-        u32::MAX << (32 - prefix_len)
-    };
-    Ipv4Addr::from((u32::from(network) & mask) | (node_id_bits(node_id) & !mask))
+pub(crate) fn ipv4_in(network: Ipv4Net, node_id: Ipv4Addr) -> Ipv4Addr {
+    network.network() | (node_id & network.hostmask())
 }
 
 /// `node_id` in the low bits of the host part, which the loader has checked it fits.
-pub(crate) fn ipv6_in(network: Ipv6Addr, prefix_len: u8, node_id: Ipv4Addr) -> Ipv6Addr {
-    let mask: u128 = if prefix_len == 0 {
-        0
-    } else {
-        u128::MAX << (128 - prefix_len)
-    };
-    let host = u128::from(node_id_bits(node_id));
-    Ipv6Addr::from((u128::from(network) & mask) | (host & !mask))
+pub(crate) fn ipv6_in(network: Ipv6Net, node_id: Ipv4Addr) -> Ipv6Addr {
+    let host = Ipv6Addr::from(u128::from(u32::from(node_id)));
+    network.network() | (host & network.hostmask())
 }
 
 /// An IPv6 address in brackets.
@@ -37,7 +24,7 @@ pub fn endpoint(endpoint: &str, port: u16) -> String {
 
 /// `fe80::` and the low 32 bits: `3fff::a1b2:c3d4` gives `fe80::a1b2:c3d4`. Under a /p longer than
 /// /96 they hold the network's bits too: under `3fff::ab:cd00/120`, `ab:cdXX`.
-pub fn link_local_from_loopback(ipv6_loopback: Ipv6Addr) -> Ipv6Addr {
+pub(crate) fn link_local_from_loopback(ipv6_loopback: Ipv6Addr) -> Ipv6Addr {
     let bits = u128::from(ipv6_loopback) as u32;
     let mut segments = [0u16; 8];
     segments[0] = 0xfe80;
@@ -52,9 +39,9 @@ mod tests {
 
     #[test]
     fn ipv6_loopback_leaves_middle_bits_zero() {
-        let network: Ipv6Addr = "3fff::".parse().unwrap();
+        let network = "3fff::/32".parse().unwrap();
         let node_id = Ipv4Addr::new(198, 51, 100, 1);
-        assert_eq!(ipv6_in(network, 32, node_id).to_string(), "3fff::c633:6401");
+        assert_eq!(ipv6_in(network, node_id).to_string(), "3fff::c633:6401");
     }
 
     #[test]

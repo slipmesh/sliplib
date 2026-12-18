@@ -3,10 +3,8 @@
 use crate::v2::network::InterfacePrefix;
 use crate::{Obfuscation, Prefix, Range};
 use serde::{Deserialize, Serialize};
-use sliplib_net::mtu::MIN_IPV6_MTU;
 use sliplib_net::{Ipv4Net, Ipv6Net};
 use sliplib_secrets::wireguard::PrivateKey;
-use std::collections::HashSet;
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 pub struct AwgConfig {
@@ -42,8 +40,7 @@ pub struct PeerEntry {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
-    /// Set, the daemon tracks the peer's handshake; what it is sent is
-    /// [`PeerEntry::allowed_ips_or_all`].
+    /// Unset, the peer takes [`PeerEntry::allowed_ips_or_all`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_ips: Option<Vec<Prefix>>,
     /// Seconds, or a range the module draws from at every timer; `0` or unset sends none.
@@ -63,98 +60,9 @@ impl PeerEntry {
     }
 }
 
-/// What the daemon would refuse, or fail on while converging the node.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum Invalid {
-    #[error(
-        "interface {interface:?} does not start with interface_prefix {prefix:?}, so the daemon would never remove it - name it with the prefix"
-    )]
-    OutsidePrefix { interface: String, prefix: String },
-    #[error("interface name {0:?} is longer than 15 bytes (IFNAMSIZ)")]
-    InterfaceNameTooLong(String),
-    #[error("duplicate interface name {0:?}")]
-    DuplicateInterface(String),
-    #[error("interface {interface:?}: mtu {mtu} is below {floor}, the least its addresses allow")]
-    MtuTooSmall {
-        interface: String,
-        mtu: u32,
-        floor: u32,
-    },
-    #[error("interface {interface:?}: duplicate peer public_key {public_key:?}")]
-    DuplicatePeer {
-        interface: String,
-        public_key: String,
-    },
-    #[error(
-        "interface {interface:?}, peer {peer:?}: persistent_keepalive is {range}; a range of it must start at 1 or above, and 0 alone sends none"
-    )]
-    Keepalive {
-        interface: String,
-        /// The peer's public key.
-        peer: String,
-        range: Range<u16>,
-    },
-}
-
-pub fn validate(cfg: &AwgConfig) -> Result<(), Invalid> {
-    let mut seen_names = HashSet::new();
-    for iface in &cfg.interfaces {
-        if !iface.name.starts_with(cfg.interface_prefix.as_str()) {
-            return Err(Invalid::OutsidePrefix {
-                interface: iface.name.clone(),
-                prefix: cfg.interface_prefix.as_str().to_owned(),
-            });
-        }
-        if iface.name.len() > 15 {
-            return Err(Invalid::InterfaceNameTooLong(iface.name.clone()));
-        }
-        if !seen_names.insert(iface.name.as_str()) {
-            return Err(Invalid::DuplicateInterface(iface.name.clone()));
-        }
-        let carries_ipv6 = iface
-            .addresses
-            .iter()
-            .any(|prefix| prefix.0.addr().is_ipv6());
-        if let Some(mtu) = iface.mtu {
-            // RFC 8200, RFC 791: the kernel refuses less, once the daemon is converging.
-            let floor = if carries_ipv6 { MIN_IPV6_MTU } else { 68 };
-            if mtu < floor {
-                return Err(Invalid::MtuTooSmall {
-                    interface: iface.name.clone(),
-                    mtu,
-                    floor,
-                });
-            }
-        }
-        let mut seen_peer_keys = HashSet::new();
-        for peer in &iface.peers {
-            if !seen_peer_keys.insert(peer.public_key.as_str()) {
-                return Err(Invalid::DuplicatePeer {
-                    interface: iface.name.clone(),
-                    public_key: peer.public_key.clone(),
-                });
-            }
-            // The module draws as written: 0 sends at once and at every re-arm.
-            if let Some(range) = peer.persistent_keepalive
-                && range.starts_at_zero()
-            {
-                return Err(Invalid::Keepalive {
-                    interface: iface.name.clone(),
-                    peer: peer.public_key.clone(),
-                    range,
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    type IsTheRefusal = fn(&Invalid) -> bool;
 
     fn awg(interfaces: Vec<InterfaceEntry>) -> AwgConfig {
         AwgConfig {
@@ -173,43 +81,6 @@ mod tests {
             mtu: None,
             fwmark: None,
             peers: vec![],
-        }
-    }
-
-    fn with_mtu(addresses: &[&str], mtu: u32) -> AwgConfig {
-        let mut iface = iface("mesh-a");
-        iface.addresses = addresses
-            .iter()
-            .map(|a| Prefix::try_from(a.to_string()).unwrap())
-            .collect();
-        iface.mtu = Some(mtu);
-        awg(vec![iface])
-    }
-
-    #[test]
-    fn an_interface_takes_an_mtu_of_at_least_1280_with_ipv6_and_of_68_without() {
-        for (addresses, mtu, floor) in [
-            (&["fe80::1/64", "198.51.100.193/32"][..], 1280, None),
-            (&["fe80::1/64"], 1279, Some(1280)),
-            (&["198.51.100.193/32"], 68, None),
-            (&["198.51.100.193/32"], 67, Some(68)),
-        ] {
-            let checked = validate(&with_mtu(addresses, mtu));
-            let Some(floor) = floor else {
-                checked.unwrap_or_else(|refused| panic!("{addresses:?} {mtu}: {refused}"));
-                continue;
-            };
-            let refused = checked.expect_err(&format!("{addresses:?} {mtu}"));
-            assert!(
-                matches!(&refused, Invalid::MtuTooSmall { interface, mtu: refused_mtu, floor: least }
-                    if interface == "mesh-a" && *refused_mtu == mtu && *least == floor),
-                "{addresses:?} {mtu}: {refused:?}"
-            );
-            let message = refused.to_string();
-            assert!(
-                message.contains("\"mesh-a\"") && message.contains(&floor.to_string()),
-                "{message}"
-            );
         }
     }
 
@@ -337,7 +208,6 @@ interfaces:
             cfg.interfaces[1].obfuscation.max_handshake_attempts,
             Some(90.into())
         );
-        validate(&cfg).unwrap();
         let written = sliplib_yaml::to_string(&cfg).unwrap();
         assert_eq!(sliplib_yaml::from_str::<AwgConfig>(&written).unwrap(), cfg);
     }
@@ -390,58 +260,6 @@ interfaces:
         assert_eq!(text(peer.allowed_ips_or_all()), ["203.0.113.1/32"]);
     }
 
-    #[test]
-    fn rejects_a_second_interface_of_one_name_and_a_second_peer_of_one_key() {
-        let peer = |allowed: &str| PeerEntry {
-            public_key: "k".to_string(),
-            name: None,
-            endpoint: None,
-            allowed_ips: Some(vec![Prefix::try_from(allowed.to_owned()).unwrap()]),
-            persistent_keepalive: None,
-        };
-        let mut a = iface("mesh-a");
-        a.peers = vec![peer("203.0.113.1/32"), peer("203.0.113.2/32")];
-        let cases: [(&str, Vec<InterfaceEntry>, IsTheRefusal); 2] = [
-            (
-                "two interfaces named mesh-dup",
-                vec![iface("mesh-dup"), iface("mesh-dup")],
-                |refused| matches!(refused, Invalid::DuplicateInterface(name) if name == "mesh-dup"),
-            ),
-            ("two peers of the key k", vec![a], |refused| {
-                matches!(refused, Invalid::DuplicatePeer { interface, public_key }
-                    if interface == "mesh-a" && public_key == "k")
-            }),
-        ];
-        for (case, interfaces, is_the_refusal) in cases {
-            let refused = validate(&awg(interfaces)).expect_err(case);
-            assert!(is_the_refusal(&refused), "{case}: {refused:?}");
-        }
-    }
-
-    #[test]
-    fn an_interface_outside_the_prefix_is_refused() {
-        validate(&awg(vec![iface("mesh-a")])).unwrap();
-        for name in ["", "rw-north", "mesh"] {
-            let refused = validate(&awg(vec![iface(name)])).expect_err(name);
-            assert!(
-                matches!(&refused, Invalid::OutsidePrefix { interface, prefix }
-                    if interface == name && prefix == "mesh-"),
-                "{name:?}: {refused:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_name_fills_ifnamsiz_and_one_byte_more_is_refused() {
-        let named = |name: &str| validate(&awg(vec![iface(name)]));
-        named("mesh-fifteen-15").unwrap();
-        let refused = named("mesh-sixteen-016").unwrap_err();
-        assert!(
-            matches!(&refused, Invalid::InterfaceNameTooLong(name) if name == "mesh-sixteen-016"),
-            "{refused:?}"
-        );
-    }
-
     fn dialed(persistent_keepalive: Option<Range<u16>>) -> AwgConfig {
         let mut a = iface("mesh-a");
         a.peers.push(PeerEntry {
@@ -478,39 +296,5 @@ interfaces:
     fn waited_for(mut config: AwgConfig) -> AwgConfig {
         config.interfaces[0].peers[0].endpoint = None;
         config
-    }
-
-    fn keepalive(written: &str) -> Option<Range<u16>> {
-        Some(written.parse().unwrap())
-    }
-
-    #[test]
-    fn a_keepalive_range_that_starts_at_zero_is_refused_naming_the_peer() {
-        for config in [
-            dialed(keepalive("0-1")),
-            waited_for(dialed(keepalive("0-30"))),
-        ] {
-            let refused = validate(&config).unwrap_err();
-            let Invalid::Keepalive {
-                interface,
-                peer,
-                range,
-            } = &refused
-            else {
-                panic!("{refused}");
-            };
-            assert_eq!((interface.as_str(), peer.as_str()), ("mesh-a", "k"));
-            assert_eq!(
-                Some(*range),
-                config.interfaces[0].peers[0].persistent_keepalive
-            );
-        }
-    }
-
-    #[test]
-    fn a_keepalive_of_zero_alone_or_a_range_from_one_is_accepted() {
-        for written in ["0", "0-0", "1-5", "1-30"] {
-            validate(&dialed(keepalive(written))).unwrap();
-        }
     }
 }

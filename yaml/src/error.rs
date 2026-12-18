@@ -15,8 +15,6 @@ pub enum Error {
     },
     #[error("not valid YAML")]
     NotYaml(#[source] yaml_serde::Error),
-    #[error("a document the parser did not keep")]
-    NotKept,
     #[error("the document is no longer in the file")]
     Gone,
     #[error("writing the document starting at line {line}")]

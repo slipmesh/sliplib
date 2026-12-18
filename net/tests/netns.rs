@@ -310,9 +310,6 @@ async fn a_link_is_created_once_listed_by_its_kind_set_up_and_deleted() {
             ("other0".to_owned(), self::index("other0"))
         ]
     );
-    let all = rt.list_links().await.unwrap();
-    assert!(all.contains(&("mesh0".to_owned(), index)), "{all:?}");
-    assert!(all.iter().any(|(name, _)| name == "lo"), "{all:?}");
 
     rt.set_mtu(index, 1400).await.unwrap();
     rt.set_up(index).await.unwrap();

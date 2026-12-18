@@ -3,18 +3,17 @@
 use crate::v2::is_name_character;
 use crate::v2::network::InterfacePrefix;
 use crate::{Prefix, Prefix4, Prefix6};
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use sliplib_net::IpNet;
-use std::collections::HashSet;
-use std::net::{IpAddr, Ipv6Addr};
+use serde::{Deserialize, Serialize};
+use std::net::Ipv6Addr;
+use std::num::{NonZeroU8, NonZeroU32};
 
 /// Only what both BIRD and RouterOS take: one end set otherwise would differ from the other. No
 /// authentication: the packets travel inside WireGuard.
 #[derive(Deserialize, Serialize, Debug, PartialEq, Clone)]
 pub struct BfdSettings {
-    pub min_rx_ms: u32,
-    pub min_tx_ms: u32,
-    pub multiplier: u8,
+    pub min_rx_ms: NonZeroU32,
+    pub min_tx_ms: NonZeroU32,
+    pub multiplier: NonZeroU8,
 }
 
 /// What both BIRD and RouterOS set on a mesh interface. Hello and dead have to match at both ends
@@ -96,7 +95,7 @@ impl From<InterfacePattern> for String {
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 pub struct RouterConfig {
     pub node: NodeIdentity,
-    pub bgp_as: u32,
+    pub bgp_as: NonZeroU32,
     pub bgp_peers: Vec<BgpPeerEntry>,
     /// Every address [`ROUTER_LOOPBACK`] holds, applied as written.
     pub router_loopback_addresses: Vec<Prefix>,
@@ -118,51 +117,24 @@ pub struct NodeIdentity {
 }
 
 /// The IPv4 one is BIRD's router id and `krt_prefsrc`, the IPv6 one the iBGP source. Written as a
-/// list of the two; read from one, a prefix length left out is the host's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// list of the two.
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(from = "(Prefix4, Prefix6)", into = "(Prefix4, Prefix6)")]
 pub struct Loopbacks {
     pub ipv4: Prefix4,
     pub ipv6: Prefix6,
 }
 
-impl Serialize for Loopbacks {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        (self.ipv4, self.ipv6).serialize(serializer)
+impl From<(Prefix4, Prefix6)> for Loopbacks {
+    fn from((ipv4, ipv6): (Prefix4, Prefix6)) -> Self {
+        Self { ipv4, ipv6 }
     }
 }
 
-impl<'de> Deserialize<'de> for Loopbacks {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let (mut ipv4, mut ipv6) = (Vec::new(), Vec::new());
-        for text in Vec::<String>::deserialize(deserializer)? {
-            let net = loopback(&text)
-                .map_err(|error| de::Error::custom(format!("loopback_addresses: {error}")))?;
-            match net {
-                IpNet::V4(net) => ipv4.push(net),
-                IpNet::V6(net) => ipv6.push(net),
-            }
-        }
-        match (ipv4.as_slice(), ipv6.as_slice()) {
-            ([v4], [v6]) => Ok(Self {
-                ipv4: Prefix4(*v4),
-                ipv6: Prefix6(*v6),
-            }),
-            _ => Err(de::Error::custom(format!(
-                "loopback_addresses holds {} IPv4 and {} IPv6 addresses, and takes one of each",
-                ipv4.len(),
-                ipv6.len()
-            ))),
-        }
+impl From<Loopbacks> for (Prefix4, Prefix6) {
+    fn from(Loopbacks { ipv4, ipv6 }: Loopbacks) -> Self {
+        (ipv4, ipv6)
     }
-}
-
-fn loopback(text: &str) -> Result<IpNet, String> {
-    if text.contains('/') {
-        return sliplib_net::parse(text).map_err(|error| error.to_string());
-    }
-    text.parse::<IpAddr>()
-        .map(IpNet::from)
-        .map_err(|error| format!("{text:?} is not an IP address: {error}"))
 }
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
@@ -179,55 +151,9 @@ pub struct AnnounceEntry {
     pub net: Prefix4,
 }
 
-/// What the daemon would refuse, or fail on once running.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum Invalid {
-    #[error("bgp_as must not be 0 (reserved, RFC 7607)")]
-    BgpAsZero,
-    #[error("bfd: min_rx_ms and min_tx_ms must be greater than 0")]
-    BfdIntervalZero,
-    #[error("bfd: multiplier must be greater than 0")]
-    BfdMultiplierZero,
-    #[error("bgp_peers: name must not be empty")]
-    EmptyPeerName,
-    #[error("bgp_peers: duplicate name {0:?}")]
-    DuplicatePeer(String),
-}
-
-pub fn validate(cfg: &RouterConfig) -> Result<(), Invalid> {
-    // RFC 7607: BIRD would refuse it only when a session starts. Private-use numbers are taken.
-    if cfg.bgp_as == 0 {
-        return Err(Invalid::BgpAsZero);
-    }
-    if let Some(bfd) = &cfg.bfd {
-        // BIRD refuses a zero, and the daemon would learn so only at `birdc configure`.
-        if bfd.min_rx_ms == 0 || bfd.min_tx_ms == 0 {
-            return Err(Invalid::BfdIntervalZero);
-        }
-        if bfd.multiplier == 0 {
-            return Err(Invalid::BfdMultiplierZero);
-        }
-    }
-
-    let mut seen_names = HashSet::new();
-    for peer in &cfg.bgp_peers {
-        if peer.name.is_empty() {
-            return Err(Invalid::EmptyPeerName);
-        }
-        if !seen_names.insert(peer.name.as_str()) {
-            return Err(Invalid::DuplicatePeer(peer.name.clone()));
-        }
-    }
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    type IsTheRefusal = fn(&Invalid) -> bool;
 
     /// What every config needs beside `node` and `bgp_as`, lists empty.
     const REST: &str = "router_loopback_addresses: [198.51.100.1/32]\n\
@@ -247,57 +173,6 @@ mod tests {
         format!(
             "node:\n  loopback_addresses: [\"198.51.100.1/32\", \"3fff::1/128\"]\nbgp_as: 64496\n{REST}"
         )
-    }
-
-    #[test]
-    fn validate_rejects_what_bird_or_the_daemon_would_fail_on() {
-        fn with(edit: fn(&mut RouterConfig)) -> RouterConfig {
-            let mut cfg: RouterConfig = sliplib_yaml::from_str(&minimal_yaml()).unwrap();
-            edit(&mut cfg);
-            cfg
-        }
-        fn with_bfd(setting: &str) -> RouterConfig {
-            let value = |name| if name == setting { 0 } else { 5 };
-            sliplib_yaml::from_str(&format!(
-                "{}bfd: {{min_rx_ms: {}, min_tx_ms: {}, multiplier: {}}}\n",
-                minimal_yaml(),
-                value("min_rx_ms"),
-                value("min_tx_ms"),
-                value("multiplier")
-            ))
-            .unwrap()
-        }
-        let cases: [(&str, RouterConfig, IsTheRefusal); 5] = [
-            ("bfd.min_rx_ms: 0", with_bfd("min_rx_ms"), |refused| {
-                matches!(refused, Invalid::BfdIntervalZero)
-            }),
-            ("bfd.min_tx_ms: 0", with_bfd("min_tx_ms"), |refused| {
-                matches!(refused, Invalid::BfdIntervalZero)
-            }),
-            ("bfd.multiplier: 0", with_bfd("multiplier"), |refused| {
-                matches!(refused, Invalid::BfdMultiplierZero)
-            }),
-            (
-                "two peers named east",
-                with(|cfg| {
-                    cfg.bgp_peers = ["3fff::2", "3fff::3"]
-                        .map(|address| BgpPeerEntry {
-                            name: "east".to_string(),
-                            address: address.parse().unwrap(),
-                            rr_client: false,
-                        })
-                        .into();
-                }),
-                |refused| matches!(refused, Invalid::DuplicatePeer(name) if name == "east"),
-            ),
-            ("bgp_as: 0", with(|cfg| cfg.bgp_as = 0), |refused| {
-                matches!(refused, Invalid::BgpAsZero)
-            }),
-        ];
-        for (case, cfg, is_the_refusal) in cases {
-            let refused = validate(&cfg).expect_err(case);
-            assert!(is_the_refusal(&refused), "{case}: {refused:?}");
-        }
     }
 
     #[test]
@@ -324,7 +199,6 @@ announce:
   - net: "203.0.113.128/26"
 "#;
         let cfg: RouterConfig = sliplib_yaml::from_str(yaml).unwrap();
-        validate(&cfg).unwrap();
         assert_eq!(cfg.bgp_peers.len(), 2);
         let direct: Vec<&str> = cfg
             .direct_interfaces
@@ -343,69 +217,6 @@ announce:
         let cfg: RouterConfig = sliplib_yaml::from_str(&minimal_yaml()).unwrap();
         let written = sliplib_yaml::to_value(&cfg).unwrap();
         assert_eq!(written.get("bfd"), None);
-    }
-
-    fn with_loopbacks(list: &str) -> Result<RouterConfig, String> {
-        sliplib_yaml::from_str(&format!(
-            "node:\n  loopback_addresses: {list}\nbgp_as: 64496\n{REST}"
-        ))
-        .map_err(|error| error.to_string())
-    }
-
-    #[test]
-    fn the_loopbacks_read_as_one_of_each_family_in_either_order_a_bare_address_as_the_hosts() {
-        for (list, ipv4, ipv6) in [
-            (
-                "[198.51.100.1/32, 3fff::1/128]",
-                "198.51.100.1/32",
-                "3fff::1/128",
-            ),
-            (
-                "[3fff::1/128, 198.51.100.1/32]",
-                "198.51.100.1/32",
-                "3fff::1/128",
-            ),
-            (
-                "[198.51.100.1, 3fff::1/64]",
-                "198.51.100.1/32",
-                "3fff::1/64",
-            ),
-            (
-                "[198.51.100.1/25, 3fff::1]",
-                "198.51.100.1/25",
-                "3fff::1/128",
-            ),
-        ] {
-            let loopbacks = with_loopbacks(list).unwrap().node.loopback_addresses;
-            assert_eq!(loopbacks.ipv4.0.to_string(), ipv4, "{list}");
-            assert_eq!(loopbacks.ipv6.0.to_string(), ipv6, "{list}");
-        }
-    }
-
-    #[test]
-    fn loopbacks_other_than_one_of_each_family_are_refused_at_their_key() {
-        for list in [
-            "[3fff::1/128]",
-            "[198.51.100.1/32]",
-            "[198.51.100.1/32, 198.51.100.2/32, 3fff::1/128]",
-            "[198.51.100.1/32, 3fff::1/128, 3fff::2/128]",
-            "[198.51.100.1/32, not-an-address]",
-        ] {
-            let err = with_loopbacks(list).unwrap_err();
-            assert!(
-                err.starts_with("node: loopback_addresses") && err.contains("at line 2"),
-                "{list}: {err}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_loopbacks_are_written_ipv4_first() {
-        let cfg = with_loopbacks("[3fff::1/128, 198.51.100.1/32]").unwrap();
-        assert_eq!(
-            sliplib_yaml::to_string(&cfg.node).unwrap(),
-            "loopback_addresses:\n- 198.51.100.1/32\n- 3fff::1/128\n"
-        );
     }
 
     #[test]

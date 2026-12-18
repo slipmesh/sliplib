@@ -123,20 +123,20 @@ impl<'a> Mesh<'a> {
         let addressing = &self.network.addressing;
         let (ipv4, ipv6) = (addressing.loopback.ipv4.0, addressing.loopback.ipv6.0);
         let id = node.node_id;
-        let ipv6_loopback = addressing::ipv6_in(ipv6.addr(), ipv6.prefix_len(), id);
+        let ipv6_loopback = addressing::ipv6_in(ipv6, id);
         let tunnel = addressing.tunnel.as_ref();
         Addresses {
             loopback: Loopbacks {
-                ipv4: Prefix4(addressing::ipv4_in(ipv4.addr(), ipv4.prefix_len(), id).into()),
+                ipv4: Prefix4(addressing::ipv4_in(ipv4, id).into()),
                 ipv6: Prefix6(ipv6_loopback.into()),
             },
             link_local: tunnel.and_then(|tunnel| tunnel.link_local).map_or_else(
                 || addressing::link_local_from_loopback(ipv6_loopback),
-                |network| addressing::ipv6_in(network.0.addr(), network.0.prefix_len(), id),
+                |network| addressing::ipv6_in(network.0, id),
             ),
             tunnel_ipv4: tunnel
                 .and_then(|tunnel| tunnel.ipv4)
-                .map(|network| addressing::ipv4_in(network.0.addr(), network.0.prefix_len(), id)),
+                .map(|network| addressing::ipv4_in(network.0, id)),
         }
     }
 

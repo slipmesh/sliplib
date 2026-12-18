@@ -25,6 +25,14 @@ fn every_excluded_network_leaves_every_included_one_of_its_family_and_the_rest_m
     );
 }
 
+#[test]
+fn host_bits_count_as_their_network() {
+    assert_eq!(
+        subtract(&nets(&["203.0.113.7/25"]), &nets(&["203.0.113.100/26"])),
+        nets(&["203.0.113.0/26"])
+    );
+}
+
 /// Every pair of included subnets of a /29, down to /32, less none or every pair of them.
 #[test]
 fn the_rest_covers_each_address_included_and_not_excluded_with_the_fewest_networks() {

@@ -1,5 +1,5 @@
-//! Handshake polling + kernel route management for "tracked" peers (config entries with an
-//! explicit `allowed_ips` - see `config::PeerEntry`), on any number of interfaces:
+//! Handshake polling + kernel route management for the peers the caller gives, on any number of
+//! interfaces:
 //!
 //! - Routes are tagged with the protocol the caller gives on add/delete, and the in-memory
 //!   "what did I already install" tracking is *seeded from the kernel's own routes carrying that
@@ -26,8 +26,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub struct TrackedInterface {
     pub name: String,
     pub index: u32,
-    /// public_key (base64) -> the peer, only for peers with an explicit `allowed_ips` in the
-    /// config.
+    /// public_key (base64) -> the peer.
     pub peers: HashMap<String, TrackedPeer>,
 }
 
@@ -41,7 +40,7 @@ pub struct TrackedPeer {
 }
 
 /// A clock before 1970 reads as 0.
-pub fn now_unix() -> u64 {
+fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
@@ -76,11 +75,9 @@ pub async fn dump_peers(
 }
 
 /// What the loop concluded on its last completed pass, for a reader of the loop's state to use
-/// rather than re-derive it. Carries `taken_unix` because a snapshot that stopped being refreshed - a loop
-/// wedged in netlink - stays plausible forever otherwise, and must not be served as fact.
+/// rather than re-derive it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ReconcileSnapshot {
-    pub taken_unix: u64,
     /// (interface name, peer public key) for every tracked peer the loop currently has routes
     /// installed for, with the peer's last handshake as of the last pass that could read it. `0`
     /// means this run has not read the interface yet: a route is only installed after a handshake.
@@ -95,7 +92,6 @@ fn snapshot_from(
     tracked: &[TrackedInterface],
     installed: &HashMap<u32, HashSet<IpNet>>,
     dumps: &HashMap<u32, HashMap<String, PeerStats>>,
-    now: u64,
 ) -> ReconcileSnapshot {
     let mut connected = HashMap::new();
     for iface in tracked {
@@ -115,10 +111,7 @@ fn snapshot_from(
             }
         }
     }
-    ReconcileSnapshot {
-        taken_unix: now,
-        connected,
-    }
+    ReconcileSnapshot { connected }
 }
 
 async fn reconcile_pass(
@@ -280,7 +273,7 @@ pub async fn run(
             &mut dumps,
         )
         .await;
-        let _ = verdict.send(snapshot_from(&tracked, &installed, &dumps, now_unix()));
+        let _ = verdict.send(snapshot_from(&tracked, &installed, &dumps));
     }
 }
 
@@ -403,9 +396,7 @@ mod tests {
                 &[tracked(4, &[("peer-a", allowed)])],
                 &installed,
                 &HashMap::new(),
-                1_700_000_000,
             );
-            assert_eq!(snap.taken_unix, 1_700_000_000);
             assert_eq!(
                 snap.connected
                     .contains_key(&("iface4".to_string(), "peer-a".to_string())),
@@ -425,7 +416,7 @@ mod tests {
             4,
             HashMap::from([("peer-a".to_string(), handshake_secs_ago(1_700_000_000, 7))]),
         )]);
-        let snap = snapshot_from(&[iface], &installed, &dumps, 1_700_000_000);
+        let snap = snapshot_from(&[iface], &installed, &dumps);
         assert_eq!(
             snap.connected,
             HashMap::from([

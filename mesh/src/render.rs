@@ -25,24 +25,16 @@ pub enum Error {
         #[source]
         source: RenderError,
     },
-    #[error("rendered awg config for node {node:?} is invalid")]
-    InvalidAwg {
-        node: String,
-        #[source]
-        source: sliplib_config::awg::Invalid,
-    },
+    #[error(
+        "node {node:?}: the interface name {interface:?} is longer than 15 bytes (IFNAMSIZ) - shorten the name of the node it leads to, or `mesh.interface_prefix`"
+    )]
+    InterfaceNameTooLong { node: String, interface: String },
     #[error("node {node:?}, interface {interface:?}: the kernel module refuses this obfuscation")]
     Obfuscation {
         node: String,
         interface: String,
         #[source]
         source: ObfuscationError,
-    },
-    #[error("rendered router config for node {node:?} is invalid")]
-    InvalidRouter {
-        node: String,
-        #[source]
-        source: sliplib_config::router::Invalid,
     },
 }
 
@@ -114,13 +106,13 @@ pub(crate) fn render_router_config(mesh: &Mesh<'_>, name: &str, node: &Node) -> 
         node: NodeIdentity {
             loopback_addresses: mesh.addresses(node).loopback,
         },
-        bgp_as: routing.bgp.number.get(),
+        bgp_as: routing.bgp.number,
         bgp_peers: bgp_peers_for(mesh, name),
         router_loopback_addresses: router_loopback_addresses(mesh, name, node),
         bfd: routing.bfd.as_ref().map(|bfd| BfdSettings {
-            min_rx_ms: bfd.min_rx_ms.get(),
-            min_tx_ms: bfd.min_tx_ms.get(),
-            multiplier: bfd.multiplier.get(),
+            min_rx_ms: bfd.min_rx_ms,
+            min_tx_ms: bfd.min_tx_ms,
+            multiplier: bfd.multiplier,
         }),
         ospf: OSPF,
         ospf_interfaces: vec![mesh.links_pattern()],
@@ -170,7 +162,7 @@ fn mesh_interfaces_for(
         let Some(peer_name) = link.other_end(node_name).map(Name::as_str) else {
             continue;
         };
-        let peer_node = mesh.node(peer_name)?;
+        let peer_node = &mesh.network().nodes[peer_name];
         let peer_private_key = peer_node.private_key().ok_or_else(|| {
             MissingSecret(format!("node {peer_name:?}: {PRIVATE_KEY} is not set"))
         })?;
@@ -256,12 +248,14 @@ pub fn node_configs(mesh: &Mesh<'_>, host: &str) -> std::result::Result<NodeConf
         node: node(),
         source,
     })?;
-    sliplib_config::awg::validate(&awg_cfg).map_err(|source| Error::InvalidAwg {
-        node: node(),
-        source,
-    })?;
     // Here: a refusal in the running daemon would leave every interface down.
     for iface in &awg_cfg.interfaces {
+        if iface.name.len() > 15 {
+            return Err(Error::InterfaceNameTooLong {
+                node: node(),
+                interface: iface.name.clone(),
+            });
+        }
         iface
             .obfuscation
             .validate()
@@ -271,18 +265,14 @@ pub fn node_configs(mesh: &Mesh<'_>, host: &str) -> std::result::Result<NodeConf
                 source,
             })?;
     }
-    let router_cfg = render_router_config(mesh, host, found);
-    sliplib_config::router::validate(&router_cfg).map_err(|source| Error::InvalidRouter {
-        node: node(),
-        source,
-    })?;
     Ok(NodeConfigs {
         awg: awg_cfg,
-        router: router_cfg,
+        router: render_router_config(mesh, host, found),
     })
 }
 
-/// Refuses one lacking a minted field, unless `plain`; else gives it as the config holds it.
+/// As it is if `plain`. Else refuses one lacking a minted field, and fills in what the file leaves
+/// unset, as `written` does.
 fn minted_obfuscation(
     obfuscation: &Obfuscation,
     plain: bool,
@@ -578,15 +568,14 @@ mod tests {
 
     #[test]
     fn a_name_too_long_for_an_interface_is_refused_at_the_other_end_of_its_link() {
-        use sliplib_config::awg::Invalid;
         let fits = with_a_node_named("node-abcde");
         node_configs(&fits, "node-a").unwrap();
         let long = with_a_node_named("node-abcdef");
         node_configs(&long, "node-abcdef").unwrap();
         let refusal = node_configs(&long, "node-a").unwrap_err();
         assert!(
-            matches!(&refusal, crate::render::Error::InvalidAwg { node, source: Invalid::InterfaceNameTooLong(name) }
-                if node == "node-a" && name == "mesh-node-abcdef"),
+            matches!(&refusal, Error::InterfaceNameTooLong { node, interface }
+                if node == "node-a" && interface == "mesh-node-abcdef"),
             "{refusal:?}"
         );
     }
@@ -780,9 +769,9 @@ mod tests {
         assert_eq!(
             with.router.bfd,
             Some(BfdSettings {
-                min_rx_ms: 300,
-                min_tx_ms: 300,
-                multiplier: 5
+                min_rx_ms: 300.try_into().unwrap(),
+                min_tx_ms: 300.try_into().unwrap(),
+                multiplier: 5.try_into().unwrap()
             })
         );
         let without = configs_of(&example("{routing: {bfd: null}}"), "node-a").unwrap();
@@ -821,13 +810,13 @@ mod tests {
         let loopbacks = &router.node.loopback_addresses;
         assert_eq!(loopbacks.ipv4.0.to_string(), "198.51.100.1/32");
         assert_eq!(loopbacks.ipv6.0.to_string(), "3fff:0:0:1::1/128");
-        assert_eq!(router.bgp_as, 64500);
+        assert_eq!(router.bgp_as.get(), 64500);
         assert_eq!(
             router.bfd,
             Some(BfdSettings {
-                min_rx_ms: 250,
-                min_tx_ms: 300,
-                multiplier: 5
+                min_rx_ms: 250.try_into().unwrap(),
+                min_tx_ms: 300.try_into().unwrap(),
+                multiplier: 5.try_into().unwrap()
             })
         );
         for (node, direct, learn, announce) in [

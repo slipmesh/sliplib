@@ -18,8 +18,6 @@ use std::net::{IpAddr, SocketAddr};
 
 /// One peer, resolved to exactly what the kernel needs - `allowed_ips` is always concrete (the
 /// full-tunnel default if the config entry left it unset) and `endpoint` is already DNS-resolved.
-/// Whether this peer is handshake-tracked (see `handshake.rs`) is a separate question, answered by
-/// the *config* entry's `allowed_ips: Option<_>` being `Some` - not encoded here.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Peer {
     pub public_key: String,

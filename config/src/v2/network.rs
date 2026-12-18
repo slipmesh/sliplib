@@ -80,34 +80,26 @@ pub struct Session {
     pub clients: Group,
 }
 
-// BIRD's defaults call a session dead after ~500 ms, too short over long tunnels where a stall is
-// normal and a flap costs more than slow convergence. 300 ms, multiplier 5: ~1.5 s, against
-// OSPF's 40 s.
-const DEFAULT_MIN_RX_MS: NonZeroU32 = NonZeroU32::new(300).unwrap();
-const DEFAULT_MIN_TX_MS: NonZeroU32 = NonZeroU32::new(300).unwrap();
-const DEFAULT_MULTIPLIER: NonZeroU8 = NonZeroU8::new(5).unwrap();
-
-fn default_min_rx_ms() -> NonZeroU32 {
-    DEFAULT_MIN_RX_MS
-}
-
-fn default_min_tx_ms() -> NonZeroU32 {
-    DEFAULT_MIN_TX_MS
-}
-
-fn default_multiplier() -> NonZeroU8 {
-    DEFAULT_MULTIPLIER
-}
-
 #[derive(Deserialize, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Bfd {
-    #[serde(default = "default_min_rx_ms")]
     pub min_rx_ms: NonZeroU32,
-    #[serde(default = "default_min_tx_ms")]
     pub min_tx_ms: NonZeroU32,
-    #[serde(default = "default_multiplier")]
     pub multiplier: NonZeroU8,
+}
+
+/// BIRD's own call a session dead after ~500 ms, too short over long tunnels where a stall is
+/// normal and a flap costs more than slow convergence. These take ~1.5 s, against OSPF's 40 s.
+const DEFAULT_BFD: Bfd = Bfd {
+    min_rx_ms: NonZeroU32::new(300).unwrap(),
+    min_tx_ms: NonZeroU32::new(300).unwrap(),
+    multiplier: NonZeroU8::new(5).unwrap(),
+};
+
+impl Default for Bfd {
+    fn default() -> Self {
+        DEFAULT_BFD
+    }
 }
 
 /// The mark of the rule `uplink-replies` of the class `egress`, without its mask: what a node's
