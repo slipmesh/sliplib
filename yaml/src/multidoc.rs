@@ -28,7 +28,7 @@ impl MultiDoc {
             if value.is_null() {
                 continue;
             }
-            let line = line_of(&source, index)?;
+            let line = crate::laid::line_at(&source, index, &[]).unwrap_or(1);
             crate::tag::refuse(&value).map_err(|source| Error::InDocument {
                 line,
                 source: Box::new(source),
@@ -126,18 +126,6 @@ impl Document {
     pub fn line_at(&self, path: &[crate::Step]) -> Option<usize> {
         crate::laid::line_at(self.source.as_ref()?, self.index, path)
     }
-}
-
-/// Where the parser stands when asked for something no YAML value is.
-fn line_of(source: &str, index: usize) -> Result<usize> {
-    let document = Deserializer::from_str(source)
-        .nth(index)
-        .ok_or(Error::NotKept)?;
-    Ok(document
-        .deserialize_any(Nothing)
-        .err()
-        .and_then(|stop| stop.location())
-        .map_or(1, |location| location.line()))
 }
 
 pub(crate) struct Nothing;

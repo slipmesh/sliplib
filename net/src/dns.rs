@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::net::ToSocketAddrs;
 
 /// A resolver that does not answer is an error after this, not a hang that holds the caller.
-pub const LOOKUP_TIMEOUT: Duration = Duration::from_secs(15);
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

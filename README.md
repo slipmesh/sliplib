@@ -121,7 +121,7 @@ caller has to know besides:
 ### `sliplib-net`
 
 CIDR on [`ipnet`](https://crates.io/crates/ipnet)'s types, re-exported so one version of `ipnet`
-reaches every component: `parse`, `exclude`, `subtract`, `Family`, and `mtu`. Its features, each
+reaches every component: `parse`, `subtract`, `Family`, and `mtu`. Its features, each
 Linux only:
 
 - `netlink`: `route`, kernel routes by table and protocol tag, default routes and uplinks, links

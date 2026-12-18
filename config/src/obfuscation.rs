@@ -89,7 +89,7 @@ pub struct Obfuscation {
 
 /// The module refuses a header protection key, with a bare `EINVAL`, unless each of `s1`..`s4`
 /// holds its nonce; an unset one counts as 0.
-pub const HEADER_PROTECTION_NONCE_SIZE: u16 = 12;
+const HEADER_PROTECTION_NONCE_SIZE: u16 = 12;
 
 /// An unset `h1`..`h4`: the WireGuard message types, a fresh device's own. 0 would be a magic
 /// value.

@@ -40,17 +40,6 @@ impl RtClient {
         Ok((index, true))
     }
 
-    /// Every link, as its name and index.
-    pub async fn list_links(&self) -> Result<Vec<(String, u32)>, Error> {
-        let _guard = self.lock.lock().await;
-        Ok(self
-            .links_unlocked()
-            .await?
-            .into_iter()
-            .map(|(name, index, _)| (name, index))
-            .collect())
-    }
-
     /// Every link of the kind `kind`, the name `ip link add ... type <kind>` takes and `ip -d link
     /// show` prints, as its name and index.
     pub async fn list_links_by_kind(&self, kind: &str) -> Result<Vec<(String, u32)>, Error> {
