@@ -14,88 +14,50 @@ use netlink_packet_generic::GenlMessage;
 use sliplib_config::Obfuscation;
 use sliplib_secrets::wireguard::{KeyError, decode_key};
 
-/// Appends every device-level obfuscation attribute AmneziaWG's `SetDevice` accepts.
-///
-/// `jc`/`jmin`/`jmax`/`s1`..`s4`/`h1`..`h4` are always sent, an unset one as the module's own
-/// default: zero, and for `h1`..`h4` the WireGuard message types 1..4. The
-/// module's `SetDevice` keeps what it holds for an omitted attribute rather than resetting it, so
-/// obfuscation taken off a link in the config would otherwise stay on in the kernel, and a peer
-/// speaking stock WireGuard would never complete a handshake. An explicit value is right both on
-/// a new device and on one obfuscated before.
-///
-/// `i1`..`i5` and `header_protection_key` stay omit-if-unset. The module has no way to take a key
-/// off an interface, and whether an empty decoy spec clears a decoy is not known, so an unset one
-/// is not sent.
-///
-/// `content_padding_addition`/`rekey_after_time`/`rekey_timeout`/`reject_after_time`/
-/// `keepalive_timeout`/`max_handshake_attempts` are ranges of two `u16` ends, out of which the
-/// module draws. They are always sent, zero for an unset one: zero is the module's "not set",
-/// and an omitted attribute would keep what an earlier config put there.
-///
-/// Fallible only because `header_protection_key` needs base64 decoding like any other key.
+/// Appends `o` as the module gets it, `Obfuscation::as_sent`. `SetDevice` keeps what it holds for an
+/// omitted attribute, so every value goes out, on a new interface and on one set before; the header
+/// protection key alone is left out when unset, as the module has no way to take one off.
 pub(crate) fn push_obfuscation_attrs(
     attrs: &mut Vec<AmneziaWireguardAttribute>,
     o: &Obfuscation,
 ) -> Result<(), KeyError> {
-    attrs.push(AmneziaWireguardAttribute::Jc(o.jc.unwrap_or(0)));
-    attrs.push(AmneziaWireguardAttribute::Jmin(o.jmin.unwrap_or(0)));
-    attrs.push(AmneziaWireguardAttribute::Jmax(o.jmax.unwrap_or(0)));
-    attrs.push(AmneziaWireguardAttribute::S1(o.s1.unwrap_or(0)));
-    attrs.push(AmneziaWireguardAttribute::S2(o.s2.unwrap_or(0)));
-    attrs.push(AmneziaWireguardAttribute::S3(o.s3.unwrap_or(0)));
-    attrs.push(AmneziaWireguardAttribute::S4(o.s4.unwrap_or(0)));
-    let [h1, h2, h3, h4] = o.magic_headers();
-    attrs.push(AmneziaWireguardAttribute::H1(wire(h1)));
-    attrs.push(AmneziaWireguardAttribute::H2(wire(h2)));
-    attrs.push(AmneziaWireguardAttribute::H3(wire(h3)));
-    attrs.push(AmneziaWireguardAttribute::H4(wire(h4)));
-    if let Some(v) = &o.i1 {
-        attrs.push(AmneziaWireguardAttribute::I1(v.clone()));
-    }
-    if let Some(v) = &o.i2 {
-        attrs.push(AmneziaWireguardAttribute::I2(v.clone()));
-    }
-    if let Some(v) = &o.i3 {
-        attrs.push(AmneziaWireguardAttribute::I3(v.clone()));
-    }
-    if let Some(v) = &o.i4 {
-        attrs.push(AmneziaWireguardAttribute::I4(v.clone()));
-    }
-    if let Some(v) = &o.i5 {
-        attrs.push(AmneziaWireguardAttribute::I5(v.clone()));
-    }
+    use AmneziaWireguardAttribute as A;
+    let o = o.as_sent();
+    attrs.extend(o.jc.map(A::Jc));
+    attrs.extend(o.jmin.map(A::Jmin));
+    attrs.extend(o.jmax.map(A::Jmax));
+    attrs.extend(o.s1.map(A::S1));
+    attrs.extend(o.s2.map(A::S2));
+    attrs.extend(o.s3.map(A::S3));
+    attrs.extend(o.s4.map(A::S4));
+    attrs.extend(o.h1.map(wire).map(A::H1));
+    attrs.extend(o.h2.map(wire).map(A::H2));
+    attrs.extend(o.h3.map(wire).map(A::H3));
+    attrs.extend(o.h4.map(wire).map(A::H4));
+    attrs.extend(o.i1.map(A::I1));
+    attrs.extend(o.i2.map(A::I2));
+    attrs.extend(o.i3.map(A::I3));
+    attrs.extend(o.i4.map(A::I4));
+    attrs.extend(o.i5.map(A::I5));
     if let Some(key) = &o.header_protection_key {
-        attrs.push(AmneziaWireguardAttribute::HeaderProtectionKey(decode_key(
-            key.expose(),
-        )?));
+        attrs.push(A::HeaderProtectionKey(decode_key(key.expose())?));
     }
-    let sent = |value: Option<sliplib_config::Range<u16>>| value.map(wire).unwrap_or_default();
-    attrs.push(AmneziaWireguardAttribute::ContentPaddingAddition(sent(
-        o.content_padding_addition,
-    )));
-    attrs.push(AmneziaWireguardAttribute::RekeyAfterTime(sent(
-        o.rekey_after_time,
-    )));
-    attrs.push(AmneziaWireguardAttribute::RekeyTimeout(sent(
-        o.rekey_timeout,
-    )));
-    attrs.push(AmneziaWireguardAttribute::RejectAfterTime(sent(
-        o.reject_after_time,
-    )));
-    attrs.push(AmneziaWireguardAttribute::KeepaliveTimeout(sent(
-        o.keepalive_timeout,
-    )));
-    attrs.push(AmneziaWireguardAttribute::MaxHandshakeAttempts(sent(
-        o.max_handshake_attempts,
-    )));
-    // Always sent: these are obfuscation switches, and an omitted attribute leaves whatever the
-    // kernel already has.
-    attrs.push(AmneziaWireguardAttribute::RandomTrailers(
-        o.random_trailers.unwrap_or(false),
-    ));
-    attrs.push(AmneziaWireguardAttribute::DisableCookies(
-        o.disable_cookies.unwrap_or(false),
-    ));
+    attrs.extend(
+        o.content_padding_addition
+            .map(wire)
+            .map(A::ContentPaddingAddition),
+    );
+    attrs.extend(o.rekey_after_time.map(wire).map(A::RekeyAfterTime));
+    attrs.extend(o.rekey_timeout.map(wire).map(A::RekeyTimeout));
+    attrs.extend(o.reject_after_time.map(wire).map(A::RejectAfterTime));
+    attrs.extend(o.keepalive_timeout.map(wire).map(A::KeepaliveTimeout));
+    attrs.extend(
+        o.max_handshake_attempts
+            .map(wire)
+            .map(A::MaxHandshakeAttempts),
+    );
+    attrs.extend(o.random_trailers.map(A::RandomTrailers));
+    attrs.extend(o.disable_cookies.map(A::DisableCookies));
     Ok(())
 }
 
@@ -227,9 +189,9 @@ mod tests {
 
     /// An all-`None` `Obfuscation`, a plain link, still sends explicit attributes, since the
     /// module keeps what it holds for an omitted one. The headers are the WireGuard message types,
-    /// not zero; the decoys and the header protection key are left out.
+    /// not zero; the header protection key is left out.
     #[test]
-    fn default_obfuscation_still_pushes_every_junk_header_tuning_and_31_attribute() {
+    fn default_obfuscation_still_pushes_every_attribute_but_the_header_protection_key() {
         use AmneziaWireguardAttribute as A;
         let unset = AmneziaWireguardRange::default();
         assert_eq!(
@@ -246,6 +208,11 @@ mod tests {
                 A::H2(AmneziaWireguardRange::from(2)),
                 A::H3(AmneziaWireguardRange::from(3)),
                 A::H4(AmneziaWireguardRange::from(4)),
+                A::I1(String::new()),
+                A::I2(String::new()),
+                A::I3(String::new()),
+                A::I4(String::new()),
+                A::I5(String::new()),
                 A::ContentPaddingAddition(unset),
                 A::RekeyAfterTime(unset),
                 A::RekeyTimeout(unset),
