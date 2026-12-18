@@ -254,7 +254,7 @@ impl Obfuscation {
     }
 
     /// Unset ones at their defaults.
-    pub fn magic_headers(&self) -> [Range<u32>; 4] {
+    fn magic_headers(&self) -> [Range<u32>; 4] {
         let [d1, d2, d3, d4] = DEFAULT_MAGIC_HEADERS;
         [
             self.h1.unwrap_or(d1.into()),

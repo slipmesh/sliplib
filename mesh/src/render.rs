@@ -271,7 +271,8 @@ pub fn node_configs(mesh: &Mesh<'_>, host: &str) -> std::result::Result<NodeConf
     })
 }
 
-/// Refuses one lacking a minted field, unless `plain`; else gives it as the config holds it.
+/// As it is if `plain`. Else refuses one lacking a minted field, and fills in what the file leaves
+/// unset, as `written` does.
 fn minted_obfuscation(
     obfuscation: &Obfuscation,
     plain: bool,
