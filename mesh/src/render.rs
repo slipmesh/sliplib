@@ -26,7 +26,7 @@ pub enum Error {
         source: RenderError,
     },
     #[error(
-        "node {node:?}: the interface name {interface:?} is longer than 15 bytes (IFNAMSIZ) - shorten the name of the node it leads to"
+        "node {node:?}: the interface name {interface:?} is longer than 15 bytes (IFNAMSIZ) - shorten the name of the node it leads to, or `mesh.interface_prefix`"
     )]
     InterfaceNameTooLong { node: String, interface: String },
     #[error("node {node:?}, interface {interface:?}: the kernel module refuses this obfuscation")]

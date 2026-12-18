@@ -72,10 +72,8 @@ pub fn parse_ipv6(cidr: &str) -> Result<Ipv6Net, ParseError> {
     }
 }
 
-/// The fewest networks covering `net` less `excluded`, in address order. Host bits count as their
-/// network.
+/// The fewest networks covering `net` less `excluded`, in address order.
 fn exclude(net: IpNet, excluded: IpNet) -> Vec<IpNet> {
-    let (net, excluded) = (net.trunc(), excluded.trunc());
     if excluded.contains(&net) {
         return Vec::new();
     }
