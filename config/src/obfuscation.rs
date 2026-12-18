@@ -264,6 +264,44 @@ impl Obfuscation {
         ]
     }
 
+    /// With what the module gets for each value left unset, so that none an earlier config set stays:
+    /// its own default, 0 for "not set", and an empty text, which clears a decoy. The header
+    /// protection key stays unset: the module has no way to take one off.
+    pub fn as_sent(&self) -> Self {
+        let [h1, h2, h3, h4] = self.magic_headers();
+        let size = |value: Option<u16>| Some(value.unwrap_or(0));
+        let text = |decoy: &Option<String>| Some(decoy.clone().unwrap_or_default());
+        let range = |value: Option<Range<u16>>| Some(value.unwrap_or(0.into()));
+        let switch = |value: Option<bool>| Some(value.unwrap_or(false));
+        Self {
+            jc: size(self.jc),
+            jmin: size(self.jmin),
+            jmax: size(self.jmax),
+            s1: size(self.s1),
+            s2: size(self.s2),
+            s3: size(self.s3),
+            s4: size(self.s4),
+            h1: Some(h1),
+            h2: Some(h2),
+            h3: Some(h3),
+            h4: Some(h4),
+            i1: text(&self.i1),
+            i2: text(&self.i2),
+            i3: text(&self.i3),
+            i4: text(&self.i4),
+            i5: text(&self.i5),
+            header_protection_key: self.header_protection_key.clone(),
+            content_padding_addition: range(self.content_padding_addition),
+            rekey_after_time: range(self.rekey_after_time),
+            rekey_timeout: range(self.rekey_timeout),
+            reject_after_time: range(self.reject_after_time),
+            keepalive_timeout: range(self.keepalive_timeout),
+            max_handshake_attempts: range(self.max_handshake_attempts),
+            random_trailers: switch(self.random_trailers),
+            disable_cookies: switch(self.disable_cookies),
+        }
+    }
+
     /// What the module refuses at `SetDevice` or mishandles after.
     pub fn validate(&self) -> Result<(), ObfuscationError> {
         if self.header_protection_key.is_some() {
@@ -362,6 +400,27 @@ mod tests {
             s4,
             ..Obfuscation::default()
         }
+    }
+
+    #[test]
+    fn a_value_left_unset_is_sent_as_the_modules_own_and_one_set_as_it_is() {
+        let unset = from_yaml(
+            r#"{jc: 0, jmin: 0, jmax: 0, s1: 0, s2: 0, s3: 0, s4: 0, h1: 1, h2: 2, h3: 3, h4: 4,
+                i1: "", i2: "", i3: "", i4: "", i5: "", content_padding_addition: 0,
+                rekey_after_time: 0, rekey_timeout: 0, reject_after_time: 0, keepalive_timeout: 0,
+                max_handshake_attempts: 0, random_trailers: false, disable_cookies: false}"#,
+        );
+        assert_eq!(Obfuscation::default().as_sent(), unset);
+
+        let set = from_yaml(
+            "{jc: 4, jmin: 40, jmax: 400, s1: 64, s2: 48, s3: 40, s4: 16, h1: 1101, h2: 2202, \
+              h3: 3303, h4: 4404-4499, i1: <c>, i2: <t>, i3: <r 8>, i4: <rc 8>, i5: <rd 6>, \
+              header_protection_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=, \
+              content_padding_addition: 0-32, rekey_after_time: 100-140, rekey_timeout: 6, \
+              reject_after_time: 170, keepalive_timeout: 12, max_handshake_attempts: 20, \
+              random_trailers: true, disable_cookies: true}",
+        );
+        assert_eq!(set.as_sent(), set);
     }
 
     #[test]
