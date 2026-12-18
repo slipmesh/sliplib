@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.40.0] - 2026-12-18
+
+### Breaking changes 💥
+
+- Drop the checks and public items nothing needs (#176)
+
+### Fixed 🐛
+
+- Take decoys removed from the config off the interface (#175)
+
 ## [0.39.0] - 2026-12-17
 
 ### Breaking changes 💥
