@@ -13,33 +13,34 @@ use sliplib_secrets::wireguard::KeyError;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("failed to open a generic netlink socket: {0}")]
+    #[error("failed to open a generic netlink socket")]
     Connect(#[source] std::io::Error),
-    #[error("{command}: the request failed: {source}")]
+    #[error("{command}: the request failed")]
     Request {
         command: String,
         #[source]
         source: genetlink::GenetlinkError,
     },
-    #[error("{command}: the reply did not decode: {source}")]
+    #[error("{command}: the reply did not decode")]
     Reply {
         command: String,
         #[source]
         source: netlink_packet_core::DecodeError,
     },
-    #[error("{command}: the module refused it: {source}")]
+    #[error("{command}: the module refused it")]
     Refused {
         command: String,
         #[source]
         source: std::io::Error,
     },
-    #[error("interface {interface}: invalid {key}: {reason}")]
+    #[error("interface {interface}: invalid {key}")]
     Key {
         interface: String,
         key: &'static str,
-        reason: KeyError,
+        #[source]
+        source: KeyError,
     },
-    #[error("interface {interface}: {source}")]
+    #[error("interface {interface}: the kernel module refuses or mishandles this obfuscation")]
     Obfuscation {
         interface: String,
         #[source]
@@ -47,4 +48,11 @@ pub enum Error {
     },
     #[error(transparent)]
     Link(#[from] sliplib_net::route::Error),
+}
+
+type AnyError = dyn std::error::Error + 'static;
+
+/// For a log field: `tracing` writes the sources of an error it is given as one, not as its text.
+fn chain(error: &AnyError) -> &AnyError {
+    error
 }

@@ -2,8 +2,8 @@
 //! diff against what the kernel holds, read back every time rather than remembered: a caller that
 //! restarts keeps no previous state. A mesh link's one peer and a pool's many take the same diff.
 
-use crate::Error;
 use crate::genl::{AwgClient, push_obfuscation_attrs, wire};
+use crate::{Error, chain};
 use netlink_packet_amneziawg::AmneziaWireguardRange;
 use netlink_packet_amneziawg::{
     AmneziaWireguardAddressFamily, AmneziaWireguardAllowedIp, AmneziaWireguardAllowedIpAttr,
@@ -48,21 +48,22 @@ fn last_known_good(existing: &Peer, keepalive: AmneziaWireguardRange<u16>) -> Pe
     }
 }
 
-/// Why one peer is left out of a pass, the others going ahead. Each names the cause in its own
-/// text, since only that text is logged.
+/// Why one peer is left out of a pass, the others going ahead.
 #[derive(Debug, thiserror::Error)]
 enum Unusable {
-    #[error("failed to resolve endpoint {endpoint:?}: {cause}")]
+    #[error("failed to resolve endpoint {endpoint:?}")]
     Lookup {
         endpoint: String,
-        cause: sliplib_net::dns::Error,
+        #[source]
+        source: sliplib_net::dns::Error,
     },
     #[error("no addresses found for endpoint {0:?}")]
     NoAddress(String),
-    #[error("unparsable resolved endpoint {endpoint:?}: {cause}")]
+    #[error("unparsable resolved endpoint {endpoint:?}")]
     Endpoint {
         endpoint: String,
-        cause: std::net::AddrParseError,
+        #[source]
+        source: std::net::AddrParseError,
     },
 }
 
@@ -93,13 +94,12 @@ async fn resolve_peer(
 }
 
 async fn resolve_endpoint(host_port: &str) -> Result<String, Unusable> {
-    let mut addrs =
-        sliplib_net::dns::lookup(host_port)
-            .await
-            .map_err(|cause| Unusable::Lookup {
-                endpoint: host_port.to_owned(),
-                cause,
-            })?;
+    let mut addrs = sliplib_net::dns::lookup(host_port)
+        .await
+        .map_err(|source| Unusable::Lookup {
+            endpoint: host_port.to_owned(),
+            source,
+        })?;
     let addr: SocketAddr = addrs
         .next()
         .ok_or_else(|| Unusable::NoAddress(host_port.to_owned()))?;
@@ -183,9 +183,9 @@ fn replace_peer_attrs(
         AmneziaWireguardPeerAttribute::AllowedIps(allowed_ips),
     ];
     if let Some(endpoint) = &peer.endpoint {
-        let addr: SocketAddr = endpoint.parse().map_err(|cause| Unusable::Endpoint {
+        let addr: SocketAddr = endpoint.parse().map_err(|source| Unusable::Endpoint {
             endpoint: endpoint.clone(),
-            cause,
+            source,
         })?;
         attrs.push(AmneziaWireguardPeerAttribute::Endpoint(addr));
     }
@@ -224,7 +224,7 @@ async fn sync_peers(
             Some(peer) => match replace_peer_attrs(decoded, &peer) {
                 Ok(attrs) => wg_peers.push(AmneziaWireguardPeer(attrs)),
                 Err(e) => {
-                    tracing::warn!(public_key, error = %e, "skipping peer")
+                    tracing::warn!(public_key, error = chain(&e), "skipping peer")
                 }
             },
             None => {
@@ -254,10 +254,10 @@ async fn sync_peers(
 /// kernel is sent them.
 fn identity_attrs(iface: &InterfaceEntry) -> Result<Vec<AmneziaWireguardAttribute>, Error> {
     let invalid = |key| {
-        move |reason| Error::Key {
+        move |source| Error::Key {
             interface: iface.name.clone(),
             key,
-            reason,
+            source,
         }
     };
     let mut device_attrs = vec![
@@ -338,7 +338,7 @@ pub async fn ensure_interface(
                     tracing::warn!(
                         interface = %iface.name,
                         peer = %peer.public_key,
-                        error = %e,
+                        error = chain(&e),
                         "failed to resolve peer, keeping its last-known-good state this pass"
                     );
                     desired.push(last_known_good(existing, keepalive));
@@ -346,7 +346,7 @@ pub async fn ensure_interface(
                 None => tracing::warn!(
                     interface = %iface.name,
                     peer = %peer.public_key,
-                    error = %e,
+                    error = chain(&e),
                     "failed to resolve new peer with no previous state, skipping it this pass"
                 ),
             },
@@ -664,7 +664,7 @@ mod tests {
             ),
             (
                 interface("awg-b", overlapping),
-                "interface awg-b: obfuscation.h1 (5) and obfuscation.h2 (5)",
+                "interface awg-b: the kernel module refuses or mishandles this obfuscation: obfuscation.h1 (5)",
             ),
             (unkeyed, "interface awg-b: invalid private_key"),
         ] {

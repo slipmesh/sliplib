@@ -13,8 +13,8 @@
 //! The route's presence in the kernel is the observable "this peer is currently connected"
 //! signal, visible via `talosctl get routes` with no code here at all.
 
-use crate::Error;
 use crate::genl::AwgClient;
+use crate::{Error, chain};
 use netlink_packet_amneziawg::AmneziaWireguardAttribute;
 use sliplib_net::IpNet;
 use sliplib_net::route::{MAIN_TABLE, Route, RtClient};
@@ -127,7 +127,11 @@ async fn reconcile_pass(
         let peers = match dump_peers(awg, &iface.name).await {
             Ok(p) => p,
             Err(e) => {
-                tracing::warn!(iface = iface.name, error = %e, "failed to read handshake state");
+                tracing::warn!(
+                    iface = iface.name,
+                    error = chain(&e),
+                    "failed to read handshake state"
+                );
                 continue;
             }
         };
@@ -137,14 +141,14 @@ async fn reconcile_pass(
         dumps.insert(iface.index, peers);
         for cidr in plan.add {
             if let Err(e) = rt.route_replace(&route(iface.index, cidr, protocol)).await {
-                tracing::warn!(iface = iface.name, %cidr, error = %e, "failed to install route");
+                tracing::warn!(iface = iface.name, %cidr, error = chain(&e), "failed to install route");
                 continue;
             }
             entry.insert(cidr);
         }
         for cidr in plan.remove {
             if let Err(e) = rt.route_del(&route(iface.index, cidr, protocol)).await {
-                tracing::warn!(iface = iface.name, %cidr, error = %e, "failed to remove stale route");
+                tracing::warn!(iface = iface.name, %cidr, error = chain(&e), "failed to remove stale route");
                 continue;
             }
             entry.remove(&cidr);
@@ -250,7 +254,10 @@ pub async fn run(
         match rt.routes(MAIN_TABLE, protocol).await {
             Ok(routes) => break routes,
             Err(e) => {
-                tracing::warn!(error = %e, "failed to read existing routes at startup - retrying");
+                tracing::warn!(
+                    error = chain(&e),
+                    "failed to read existing routes at startup - retrying"
+                );
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
