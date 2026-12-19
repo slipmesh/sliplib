@@ -43,7 +43,7 @@ fn mint_with_no_secret_to_create_still_writes_the_reference_value_the_file_leave
 
 #[test]
 fn mint_writes_nothing_when_a_node_would_be_refused_with_what_it_minted() {
-    // With any `jc` but 0, none of which is drawn, the kernel module refuses these two.
+    // With any `jc` but 0, which is never drawn, `validate` refuses these two.
     let config = Config::holding(MESH);
     edited(&config, |network| {
         network["mesh"]["links"]["a-b"]["amneziawg"]["obfuscation"] =
