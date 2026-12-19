@@ -43,7 +43,6 @@ tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 anyhow.workspace = true
-prometheus-client.workspace = true
 nix.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 tracing.workspace = true
@@ -60,7 +59,3 @@ required-features = ["serve"]
 [[test]]
 name = "shutdown_timeout"
 required-features = ["serve"]
-
-[[test]]
-name = "metrics"
-required-features = ["metrics"]

@@ -22,7 +22,7 @@ exclude_re = [
     # The amneziawg module's netlink, which no CI runner loads: a node alone exercises these. The
     # attributes, the dump, the peer diff and the route plan they act on are tested.
     "awg/src/genl.rs:.*AwgClient::",
-    "awg/src/interface.rs:.*(current_peers|sync_peers|set_identity|ensure_interface)",
+    "awg/src/interface.rs:.*(current_peers|sync_peers|set_identity|ensure_interface|delete_unnamed)",
     "awg/src/handshake.rs:.*(dump_peers|reconcile_pass)",
     # The system clock; every reader takes the time as an argument.
     "awg/src/handshake.rs:.*replace now_unix ",

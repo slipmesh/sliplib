@@ -30,6 +30,15 @@ pub struct ApiTimeouts {
     pub read: Duration,
 }
 
+impl Default for ApiTimeouts {
+    fn default() -> Self {
+        Self {
+            watch_secs: 60,
+            read: Duration::from_secs(65),
+        }
+    }
+}
+
 impl ApiTimeouts {
     pub fn client(&self, mut config: kube::Config) -> Result<kube::Client, kube::Error> {
         config.read_timeout = Some(self.read);
