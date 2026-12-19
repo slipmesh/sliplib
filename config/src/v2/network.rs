@@ -710,7 +710,7 @@ mod tests {
             "{addressing: {loopback: {ipv4: \"3fff::/64\"}}}",
             "{addressing: {tunnel: {link_local: 198.51.100.0/25}}}",
             "{nodes: {node-a: {node_id: one}}}",
-            "{nodes: {node-a: {platform: openwrt}}}",
+            "{nodes: {node-a: {platform: vyos}}}",
             "{nodes: {node a: {platform: talos, node_id: 0.0.0.9, underlay: {wan: {}}}}}",
             "{mesh: {interface_prefix: \"\"}}",
             "{mesh: {interface_prefix: \"mesh*\"}}",

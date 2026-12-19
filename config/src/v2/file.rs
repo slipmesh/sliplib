@@ -676,7 +676,7 @@ enum AimedKind {
 impl VarsBlock {
     fn aim(self, place: Place, network: &Network, groups: &Resolved) -> Result<Aim, Error> {
         let platform = self.platform;
-        if let Some(platform @ Platform::Routeros) = platform {
+        if let Some(platform @ (Platform::Routeros | Platform::Openwrt)) = platform {
             return Err(Error::NotTaken { place, platform });
         }
         let all: Vec<Name> = network
@@ -2124,18 +2124,27 @@ mod tests {
     }
 
     #[test]
-    fn a_template_a_patch_or_vars_for_routeros_is_refused() {
-        for (kind, document) in [
-            (TEMPLATE, template("platform: routeros")),
-            (PATCH, patch("platform: routeros", "one")),
-            (VARS, vars(", platform: routeros", "a: 1")),
+    fn a_template_a_patch_or_vars_is_refused_for_a_platform_that_takes_none() {
+        for (kind, refused, document) in [
+            (TEMPLATE, Platform::Routeros, template("platform: routeros")),
+            (
+                PATCH,
+                Platform::Routeros,
+                patch("platform: routeros", "one"),
+            ),
+            (
+                VARS,
+                Platform::Routeros,
+                vars(", platform: routeros", "a: 1"),
+            ),
+            (VARS, Platform::Openwrt, vars(", platform: openwrt", "a: 1")),
         ] {
             let documents = [network("{}"), document];
             let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
             let at = place(kind, &documents, 1);
             let refusal = refusal(&documents);
             assert!(
-                matches!(&refusal, Error::NotTaken { place, platform: Platform::Routeros } if *place == at),
+                matches!(&refusal, Error::NotTaken { place, platform } if *place == at && *platform == refused),
                 "{refusal:?}"
             );
         }

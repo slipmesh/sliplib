@@ -13,6 +13,7 @@ use std::marker::PhantomData;
 pub enum Platform {
     Talos,
     Routeros,
+    Openwrt,
 }
 
 impl fmt::Display for Platform {
@@ -20,6 +21,7 @@ impl fmt::Display for Platform {
         f.write_str(match self {
             Self::Talos => "talos",
             Self::Routeros => "routeros",
+            Self::Openwrt => "openwrt",
         })
     }
 }
@@ -461,6 +463,7 @@ mod tests {
     fn a_platform_reads_as_the_files_write_it() {
         assert_eq!(Platform::Talos.to_string(), "talos");
         assert_eq!(Platform::Routeros.to_string(), "routeros");
+        assert_eq!(Platform::Openwrt.to_string(), "openwrt");
     }
 
     fn aim(keys: &str) -> (Include, Exclude) {

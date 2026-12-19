@@ -234,7 +234,7 @@ fn nodes(nodes: &Map<Name, Node>) -> Result<(), Invalid> {
 
 fn serves(platform: Platform, kind: &LinkKind) -> bool {
     match (platform, kind) {
-        (Platform::Talos, LinkKind::Wireguard(_) | LinkKind::Amneziawg(_))
+        (Platform::Talos | Platform::Openwrt, LinkKind::Wireguard(_) | LinkKind::Amneziawg(_))
         | (Platform::Routeros, LinkKind::Wireguard(_)) => true,
         (Platform::Routeros, LinkKind::Amneziawg(_)) => false,
     }
@@ -530,6 +530,12 @@ mod tests {
             // other two.
             (
                 "{mesh: {links: {b-c: {type: wireguard, ends: {node-b: {}, node-c: {}}, wireguard: {port: 51832}}}}}",
+                Ok(()),
+            ),
+            (
+                "{nodes: {router2: {platform: openwrt, node_id: 0.0.0.9, underlay: {wan: {}}}}, mesh: {links: \
+                 {b-r2: {type: amneziawg, ends: {node-b: {}, router2: {}}, amneziawg: {port: 1}}, \
+                 c-r2: {type: wireguard, ends: {node-c: {}, router2: {}}, wireguard: {port: 2}}}}}",
                 Ok(()),
             ),
         ] {
