@@ -623,7 +623,7 @@ mod tests {
             ),
             (
                 interface("awg-b", overlapping),
-                "interface awg-b: the kernel module refuses this obfuscation: obfuscation.h1 (5)",
+                "interface awg-b: the kernel module refuses or mishandles this obfuscation: obfuscation.h1 (5)",
             ),
             (unkeyed, "interface awg-b: invalid private_key"),
         ] {

@@ -40,7 +40,7 @@ pub enum Error {
         #[source]
         source: KeyError,
     },
-    #[error("interface {interface}: the kernel module refuses this obfuscation")]
+    #[error("interface {interface}: the kernel module refuses or mishandles this obfuscation")]
     Obfuscation {
         interface: String,
         #[source]
