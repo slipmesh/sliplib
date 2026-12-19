@@ -90,10 +90,10 @@ fn router_loopback_addresses(mesh: &Mesh<'_>, name: &str, node: &Node) -> Vec<Pr
     let own = mesh.addresses(node);
     let Loopbacks { ipv4, ipv6 } = own.loopback;
     let link_local = match node.platform {
-        Platform::Talos | Platform::Openwrt => {
+        Platform::Talos | Platform::OpenWRT => {
             Some(addressing::link_local_from_loopback(ipv6.0.addr()))
         }
-        Platform::Routeros => mesh.needs_a_key(name).then_some(own.link_local),
+        Platform::RouterOS => mesh.needs_a_key(name).then_some(own.link_local),
     };
     let mut addresses = vec![Prefix(ipv4.0.into()), Prefix(ipv6.0.into())];
     addresses.extend(link_local.map(link_local_prefix));

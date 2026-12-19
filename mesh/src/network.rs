@@ -266,7 +266,7 @@ mod tests {
             mesh.node_on("router1", Platform::Talos).unwrap_err(),
             NodeError::OtherPlatform {
                 node: "router1".to_owned(),
-                platform: Platform::Routeros,
+                platform: Platform::RouterOS,
                 wanted: Platform::Talos,
             }
         );

@@ -600,7 +600,7 @@ mod tests {
         );
         assert_eq!(network.mesh.interface_prefix.unwrap().as_str(), "mesh-");
         assert_eq!(network.mesh.mtu, Some(1320));
-        assert_eq!(network.nodes["router1"].platform, Platform::Routeros);
+        assert_eq!(network.nodes["router1"].platform, Platform::RouterOS);
 
         let endpoint = |node: &str| network.nodes[node].underlay["wan"].endpoint.clone();
         let node_b = endpoint("node-b").unwrap();

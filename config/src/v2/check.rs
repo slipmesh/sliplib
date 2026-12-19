@@ -234,9 +234,9 @@ fn nodes(nodes: &Map<Name, Node>) -> Result<(), Invalid> {
 
 fn serves(platform: Platform, kind: &LinkKind) -> bool {
     match (platform, kind) {
-        (Platform::Talos | Platform::Openwrt, LinkKind::Wireguard(_) | LinkKind::Amneziawg(_))
-        | (Platform::Routeros, LinkKind::Wireguard(_)) => true,
-        (Platform::Routeros, LinkKind::Amneziawg(_)) => false,
+        (Platform::Talos | Platform::OpenWRT, LinkKind::Wireguard(_) | LinkKind::Amneziawg(_))
+        | (Platform::RouterOS, LinkKind::Wireguard(_)) => true,
+        (Platform::RouterOS, LinkKind::Amneziawg(_)) => false,
     }
 }
 
@@ -503,7 +503,7 @@ mod tests {
                     link: name("b-r1"),
                     kind: "amneziawg",
                     node: name("router1"),
-                    platform: Platform::Routeros,
+                    platform: Platform::RouterOS,
                 }),
             ),
             // Whatever the order of its ends.
