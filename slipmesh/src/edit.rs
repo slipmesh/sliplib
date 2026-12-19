@@ -9,36 +9,9 @@ use sliplib_mesh::mint::Minted;
 use sliplib_secrets::wireguard::PrivateKey;
 use sliplib_yaml::{Mapping, Value};
 
-/// `minted` names nodes and links by position.
 pub fn record(edit: &mut Edit, minted: &Minted) -> Result<()> {
-    let network = edit.file.network();
-    let nodes: Vec<(String, &PrivateKey)> = minted
-        .node_keys
-        .iter()
-        .map(|(node, key)| {
-            let (name, _) = network
-                .nodes
-                .get_index(*node)
-                .context("no node at that position")?;
-            Ok((name.to_string(), key))
-        })
-        .collect::<Result<_>>()?;
-    let links: Vec<(String, Value)> = minted
-        .link_obfuscation
-        .iter()
-        .map(|(link, generated)| {
-            let (name, _) = network
-                .mesh
-                .links
-                .get_index(*link)
-                .context("no link at that position")?;
-            let fields =
-                sliplib_yaml::to_value(generated).context("serializing generated obfuscation")?;
-            Ok((name.to_string(), fields))
-        })
-        .collect::<Result<_>>()?;
-    for (name, key) in nodes {
-        set_node_key(edit, &name, key)?;
+    for (node, key) in &minted.node_keys {
+        set_node_key(edit, node.as_str(), key)?;
     }
     let laid = edit.file.laid().clone();
     let mesh = laid.get("mesh");
@@ -53,8 +26,11 @@ pub fn record(edit: &mut Edit, minted: &Minted) -> Result<()> {
         .map(|(key, _)| key.clone())
         .collect();
     let all_links = mesh.and_then(|mesh| mesh.get("links"));
-    for (name, fields) in links {
-        let link = key_of(all_links, &name)
+    for (name, generated) in &minted.link_obfuscation {
+        let name = name.as_str();
+        let fields =
+            sliplib_yaml::to_value(generated).context("serializing generated obfuscation")?;
+        let link = key_of(all_links, name)
             .with_context(|| format!("the link {name} is not in the network"))?;
         // Only `amneziawg` is minted for, under its block.
         let block = &all_links

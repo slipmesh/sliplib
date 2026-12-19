@@ -64,8 +64,11 @@ pub fn generate(held: &Obfuscation) -> Option<Fresh> {
         };
     }
     let [h1, h2, h3, h4] = headers;
-    let jmin: u16 = rng.random_range(10..=100);
-    let jmax: u16 = jmin + rng.random_range(1..=900);
+    let jmin: u16 = held.jmin.unwrap_or_else(|| {
+        let most = held.jmax.unwrap_or(u16::MAX);
+        rng.random_range(10.min(most)..=100.min(most))
+    });
+    let jmax: u16 = jmin.saturating_add(rng.random_range(1..=900));
     // An offset into a data packet's clear header drops data packets with `random_trailers` on and
     // no header protection key; either may be switched later, so none is drawn there.
     let data_junk = held.s4.unwrap_or(0);
@@ -171,6 +174,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_created_junk_size_goes_by_the_other_one_the_entry_holds() {
+        for size in [5, 50, 500] {
+            let holding_jmin = Obfuscation {
+                jmin: Some(size),
+                ..Obfuscation::default()
+            };
+            let holding_jmax = Obfuscation {
+                jmax: Some(size),
+                ..Obfuscation::default()
+            };
+            for _ in 0..300 {
+                let beside_jmin = super::generate(&holding_jmin).unwrap();
+                assert!(beside_jmin.jmax > size, "{size}: {beside_jmin:?}");
+                let beside_jmax = super::generate(&holding_jmax).unwrap();
+                assert!(beside_jmax.jmin <= size, "{size}: {beside_jmax:?}");
+            }
+        }
+    }
+
     fn taking(ranges: &[&str]) -> Vec<Range<u32>> {
         ranges.iter().map(|range| range.parse().unwrap()).collect()
     }
@@ -216,12 +239,7 @@ mod tests {
             h4: Some("3001-2147483647".parse().unwrap()),
             ..Obfuscation::default()
         };
-        let mut filled = held.clone();
-        let created = secrets::fill(&mut filled, &super::generate(&held).unwrap()).unwrap();
-        assert_eq!(
-            [filled.h1, filled.h2, filled.h3, filled.h4],
-            [held.h1, held.h2, held.h3, held.h4]
-        );
+        let created = secrets::lacked(&held, &super::generate(&held).unwrap());
         assert_eq!([created.h1, created.h2, created.h3, created.h4], [None; 4]);
         assert!(created.jc.is_some());
     }
@@ -255,9 +273,9 @@ mod tests {
             for h in [o.h1, o.h2, o.h3, o.h4] {
                 assert!((FIRST_HEADER..=LAST_HEADER).contains(&h), "{o:?}");
             }
-            let mut filled = Obfuscation::default();
-            secrets::fill(&mut filled, &o);
-            filled.validate().unwrap();
+            secrets::lacked(&Obfuscation::default(), &o)
+                .validate()
+                .unwrap();
         }
     }
 }

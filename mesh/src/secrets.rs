@@ -15,7 +15,7 @@ impl std::fmt::Display for MissingSecret {
 impl std::error::Error for MissingSecret {}
 
 /// The fields a minted `amneziawg` obfuscation carries, with their types. What is looked for and
-/// what minting fills come from this one list.
+/// what is minted come from this one list.
 macro_rules! minted_fields {
     ($($field:ident: $value:ty),* $(,)?) => {
         /// In the list's order.
@@ -33,15 +33,13 @@ macro_rules! minted_fields {
             $(pub(crate) $field: $value,)*
         }
 
-        /// The fields set, `None` for none.
+        /// Only the fields `held` lacks.
         #[cfg(feature = "mint")]
-        pub(crate) fn fill(obfuscation: &mut Obfuscation, fresh: &Fresh) -> Option<Obfuscation> {
-            let mut filled = Obfuscation::default();
-            $(if obfuscation.$field.is_none() {
-                obfuscation.$field = Some(fresh.$field.into());
-                filled.$field = Some(fresh.$field.into());
-            })*
-            (filled != Obfuscation::default()).then_some(filled)
+        pub(crate) fn lacked(held: &Obfuscation, fresh: &Fresh) -> Obfuscation {
+            Obfuscation {
+                $($field: held.$field.is_none().then(|| fresh.$field.into()),)*
+                ..Obfuscation::default()
+            }
         }
     };
 }

@@ -43,12 +43,11 @@ fn mint_with_no_secret_to_create_still_writes_the_reference_value_the_file_leave
 
 #[test]
 fn mint_writes_nothing_when_a_node_would_be_refused_with_what_it_minted() {
-    // No `jmax` the generator draws reaches this `jmin`, so the link's obfuscation is one the
-    // kernel module refuses whatever is minted beside it.
+    // With any `jc` but 0, which is never drawn, `validate` refuses these two.
     let config = Config::holding(MESH);
     edited(&config, |network| {
         network["mesh"]["links"]["a-b"]["amneziawg"]["obfuscation"] =
-            sliplib_yaml::from_str("{jmin: 1100}").unwrap();
+            sliplib_yaml::from_str("{jmin: 80, jmax: 70}").unwrap();
     });
     let before = config.text();
     let ran = config.run(&["mint"]);

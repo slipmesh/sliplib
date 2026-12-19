@@ -4,6 +4,7 @@
 use crate::network::{self, Mesh};
 use crate::secrets;
 use sliplib_config::Obfuscation;
+use sliplib_config::v2::Name;
 use sliplib_config::v2::network::LinkKind;
 use sliplib_secrets::wireguard::PrivateKey;
 use std::fmt;
@@ -12,78 +13,68 @@ mod obfuscation_gen;
 
 #[derive(Default)]
 pub struct Minted {
-    /// By position in `nodes`.
-    pub node_keys: Vec<(usize, PrivateKey)>,
-    /// By position in `mesh.links`; only the fields generated.
-    pub link_obfuscation: Vec<(usize, Obfuscation)>,
-    names: Vec<String>,
+    /// By node.
+    pub node_keys: Vec<(Name, PrivateKey)>,
+    /// By link; only the fields generated.
+    pub link_obfuscation: Vec<(Name, Obfuscation)>,
 }
 
 impl Minted {
-    pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
-    }
-
-    /// Where each value goes, as a message names it.
-    pub fn routes(&self) -> &[String] {
-        &self.names
+    /// Where each value goes, as a message names it; none where nothing is minted.
+    pub fn routes(&self) -> Vec<String> {
+        let nodes = self.node_keys.iter().map(|(node, _)| node.as_str());
+        let links = self.link_obfuscation.iter().map(|(link, _)| link.as_str());
+        nodes
+            .map(network::node_key)
+            .chain(links.map(network::link_obfuscation))
+            .collect()
     }
 }
 
-/// Its headers, and its type's where it sets none, leave fewer values than it lacks. Named by the
-/// entry of the files it is in, if any.
+/// The headers the named obfuscation holds, its type's where it sets none included, leave fewer
+/// values than it lacks.
 #[derive(Debug, PartialEq, Eq)]
-pub struct NoHeaderLeft(Option<String>);
+pub struct NoHeaderLeft(String);
 
 impl fmt::Display for NoHeaderLeft {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(entry) = &self.0 {
-            write!(f, "{entry}: ")?;
-        }
-        f.write_str(
-            "the magic headers it holds leave fewer values than the headers it lacks; they are its own h1..h4 and the ones its type's obfuscation gives it - narrow them where they are written, or write all four",
+        write!(
+            f,
+            "{}: the magic headers it holds leave fewer values than the headers it lacks; they are its own h1..h4 and the ones its type's obfuscation gives it - narrow them where they are written, or write all four",
+            self.0
         )
     }
 }
 
 impl std::error::Error for NoHeaderLeft {}
 
-/// Fills in the fields `held` lacks of those the module recommends ranges for, and returns them,
-/// `None` for none.
-pub fn obfuscation(held: &mut Obfuscation) -> Result<Option<Obfuscation>, NoHeaderLeft> {
-    let fresh = obfuscation_gen::generate(held).ok_or(NoHeaderLeft(None))?;
-    Ok(secrets::fill(held, &fresh))
-}
-
-/// As [`obfuscation`], `entry` naming it in a message.
-fn mint_obfuscation(
-    held: &mut Obfuscation,
-    entry: &str,
-) -> Result<Option<Obfuscation>, NoHeaderLeft> {
-    obfuscation(held).map_err(|_| NoHeaderLeft(Some(entry.to_owned())))
+/// The fields `held` lacks of those the module recommends ranges for, drawn beside those it holds.
+/// `name` is what a refusal calls it.
+pub fn obfuscation(held: &Obfuscation, name: &str) -> Result<Obfuscation, NoHeaderLeft> {
+    let fresh = obfuscation_gen::generate(held).ok_or_else(|| NoHeaderLeft(name.to_owned()))?;
+    Ok(secrets::lacked(held, &fresh))
 }
 
 /// A `wireguard` link gets none: it would become an obfuscated one.
 pub fn create(mesh: &Mesh<'_>) -> Result<Minted, NoHeaderLeft> {
     let mut minted = Minted::default();
 
-    for (index, (name, node)) in mesh.network().nodes.iter().enumerate() {
-        if node.private_key().is_some() || !mesh.needs_a_key(name.as_str()) {
-            continue;
+    for (name, node) in &mesh.network().nodes {
+        if node.private_key().is_none() && mesh.needs_a_key(name.as_str()) {
+            minted
+                .node_keys
+                .push((name.clone(), PrivateKey::generate()));
         }
-        minted.node_keys.push((index, PrivateKey::generate()));
-        minted.names.push(network::node_key(name.as_str()));
     }
 
-    for (index, (name, link)) in mesh.network().mesh.links.iter().enumerate() {
+    for (name, link) in &mesh.network().mesh.links {
         if matches!(link.kind, LinkKind::Wireguard(_)) {
             continue;
         }
-        let mut obfuscation = link.kind.obfuscation();
         let entry = network::link_obfuscation(name.as_str());
-        if let Some(generated) = mint_obfuscation(&mut obfuscation, &entry)? {
-            minted.link_obfuscation.push((index, generated));
-            minted.names.push(entry);
+        let generated = obfuscation(&link.kind.obfuscation(), &entry)?;
+        if generated != Obfuscation::default() {
+            minted.link_obfuscation.push((name.clone(), generated));
         }
     }
 
@@ -117,13 +108,6 @@ mod tests {
                 "mesh.links.a-c.amneziawg.obfuscation",
             ]
         );
-        // By their positions in the network: the link of type `wireguard` is the third.
-        let links: Vec<usize> = minted
-            .link_obfuscation
-            .iter()
-            .map(|(link, _)| *link)
-            .collect();
-        assert_eq!(links, [0, 1]);
     }
 
     #[test]
@@ -132,9 +116,9 @@ mod tests {
         let refusal = super::create(&unminted(full)).err();
         assert_eq!(
             refusal,
-            Some(NoHeaderLeft(Some(
+            Some(NoHeaderLeft(
                 "mesh.links.a-b.amneziawg.obfuscation".to_owned()
-            )))
+            ))
         );
         let told = refusal.unwrap().to_string();
         assert!(
@@ -151,7 +135,7 @@ mod tests {
         assert_eq!(minted.link_obfuscation.len(), 2);
         for (link, generated) in &minted.link_obfuscation {
             // Exactly the minted fields the link lacked: none it writes, none its type sets.
-            let (_, written) = network.network().mesh.links.get_index(*link).unwrap();
+            let written = &network.network().mesh.links[link];
             let mut lacked = secrets::unminted(&written.kind.obfuscation());
             let mut generated = sliplib_yaml::to_value(generated)
                 .unwrap()
@@ -163,25 +147,15 @@ mod tests {
                 .collect::<Vec<_>>();
             lacked.sort_unstable();
             generated.sort_unstable();
-            assert!(!lacked.is_empty(), "{link}");
-            assert_eq!(generated, lacked, "{link}");
+            assert!(!lacked.is_empty(), "{}", link.as_str());
+            assert_eq!(generated, lacked, "{}", link.as_str());
         }
-    }
-
-    // Outside a network's files there is no entry to name: the caller names it.
-    #[test]
-    fn an_obfuscation_with_no_header_left_is_refused_naming_no_entry() {
-        let mut full = Obfuscation {
-            h1: Some("0-4294967295".parse().unwrap()),
-            ..Obfuscation::default()
-        };
-        assert_eq!(super::obfuscation(&mut full), Err(NoHeaderLeft(None)));
     }
 
     #[test]
     fn nothing_is_minted_for_files_that_lack_nothing() {
         let minted = super::create(&crate::test_support::example("{}")).unwrap();
-        assert!(minted.is_empty());
+        assert_eq!(minted.routes(), [""; 0]);
     }
 
     // The `s4` in force on a link is its type's where it sets none of its own.
@@ -195,7 +169,8 @@ mod tests {
             for (link, generated) in &minted.link_obfuscation {
                 assert!(
                     off_the_header(generated.s1) && off_the_header(generated.s2),
-                    "{link}: {generated:?}"
+                    "{}: {generated:?}",
+                    link.as_str()
                 );
             }
         }
@@ -210,15 +185,7 @@ mod tests {
         let keyed: Vec<&str> = minted
             .node_keys
             .iter()
-            .map(|(index, _)| {
-                network
-                    .network()
-                    .nodes
-                    .get_index(*index)
-                    .unwrap()
-                    .0
-                    .as_str()
-            })
+            .map(|(node, _)| node.as_str())
             .collect();
         assert_eq!(keyed, ["node-b"]);
     }
