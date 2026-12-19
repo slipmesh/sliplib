@@ -18,7 +18,8 @@ pub fn run(inputs: &[PathBuf], edit_path: &Path) -> Result<()> {
     }
     let minted = sliplib_mesh::mint::create(&sliplib_mesh::Mesh::of(&files.file)?)?;
     edit::record(&mut files, &minted)?;
-    if minted.is_empty() && !unset {
+    let routes = minted.routes();
+    if routes.is_empty() && !unset {
         return Ok(());
     }
     let path = files.path().display().to_string();
@@ -42,8 +43,8 @@ pub fn run(inputs: &[PathBuf], edit_path: &Path) -> Result<()> {
     );
     files.save()?;
 
-    if !minted.is_empty() {
-        println!("minted {} into {path}", minted.routes().join(", "));
+    if !routes.is_empty() {
+        println!("minted {} into {path}", routes.join(", "));
     }
     if unset {
         println!("wrote the reference value of mesh.interface_prefix into {path}");
