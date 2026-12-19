@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.41.0] - 2026-12-19
+
+### Breaking changes 💥
+
+- Share the metrics endpoint, the removal of old interfaces and the API timeouts (#178)
+- Mint a junk size beside the other one a link holds (#179)
+- Refuse host bits in learn and announce and mark bits outside the mask (#180)
+- Take nodes of platform openwrt (#181)
+
 ## [0.40.0] - 2026-12-18
 
 ### Breaking changes 💥
