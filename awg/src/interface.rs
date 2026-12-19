@@ -14,7 +14,11 @@ use sliplib_config::awg::{InterfaceEntry, PeerEntry};
 use sliplib_net::IpNet;
 use sliplib_net::route::RtClient;
 use sliplib_secrets::wireguard::decode_key;
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
+
+/// The kind of link the kernel module registers.
+const KIND: &str = "amneziawg";
 
 /// One peer, resolved to exactly what the kernel needs - `allowed_ips` is always concrete (the
 /// full-tunnel default if the config entry left it unset) and `endpoint` is already DNS-resolved.
@@ -304,7 +308,7 @@ pub async fn ensure_interface(
     iface: &InterfaceEntry,
 ) -> Result<(), Error> {
     let identity = check(iface)?;
-    let (index, _created) = rt.ensure_link(&iface.name, "amneziawg").await?;
+    let (index, _created) = rt.ensure_link(&iface.name, KIND).await?;
     let addresses: Vec<IpNet> = iface.addresses.iter().map(|prefix| prefix.0).collect();
     rt.ensure_addresses(index, &addresses).await?;
     if let Some(mtu) = iface.mtu {
@@ -354,6 +358,32 @@ pub async fn ensure_interface(
     Ok(())
 }
 
+/// Deletes every `amneziawg` interface whose name starts with `prefix` and is not in `named`; one
+/// of another prefix is someone else's and stays. Comes before `ensure_interface`: an interface
+/// left over may hold the port of the one replacing it.
+pub async fn delete_unnamed(
+    rt: &RtClient,
+    prefix: &str,
+    named: &HashSet<&str>,
+) -> Result<(), Error> {
+    let links = rt.list_links_by_kind(KIND).await?;
+    for (name, index) in unnamed(&links, prefix, named) {
+        tracing::info!(interface = %name, "deleting an interface nothing names");
+        rt.delete_link(*index).await?;
+    }
+    Ok(())
+}
+
+fn unnamed<'a>(
+    links: &'a [(String, u32)],
+    prefix: &str,
+    named: &HashSet<&str>,
+) -> impl Iterator<Item = &'a (String, u32)> {
+    links
+        .iter()
+        .filter(move |(name, _)| name.starts_with(prefix) && !named.contains(name.as_str()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,6 +401,17 @@ mod tests {
                 None => AmneziaWireguardRange::default(),
             },
         }
+    }
+
+    #[test]
+    fn only_an_interface_of_the_prefix_that_is_not_named_is_deleted() {
+        let links = ["mesh-a", "mesh-gone", "rw-north"]
+            .map(str::to_owned)
+            .into_iter()
+            .zip(1..)
+            .collect::<Vec<_>>();
+        let deleted: Vec<_> = unnamed(&links, "mesh-", &HashSet::from(["mesh-a"])).collect();
+        assert_eq!(deleted, [&("mesh-gone".to_owned(), 2)]);
     }
 
     #[test]

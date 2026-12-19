@@ -188,8 +188,8 @@ async fn run() -> anyhow::Result<()> {
 ```
 
 `serve` is the default `serve` feature; a tool that only logs takes `default-features = false`.
-With the `metrics` feature, on Linux, `metrics::bind` and `metrics::serve` serve a daemon's
-Prometheus endpoint; `bind` works while the address is on no interface yet.
+With the `metrics` feature, on Linux, `metrics::serve` serves a daemon's `/metrics` from a closure
+that gives its `Registry`; the address may be on no interface yet.
 
 ### `sliplib-kube`
 
@@ -214,9 +214,10 @@ tests.
 ### `sliplib-awg`
 
 Linux only, through the `amneziawg` kernel module of AmneziaWG 3.1 or later:
-`genl::AwgClient::connect()`, `interface::ensure_interface` and `handshake::run`. `handshake::run`
-takes every route of its `protocol` number on a tracked interface as its own, so each caller needs a
-number of its own.
+`genl::AwgClient::connect()`, `interface::ensure_interface`, `interface::delete_unnamed` and
+`handshake::run`. `delete_unnamed` takes every `amneziawg` interface of its prefix as the caller's,
+and `handshake::run` every route of its `protocol` number on a tracked interface, so each caller
+needs a prefix and a number of its own.
 
 ### `sliplib-secrets`
 
