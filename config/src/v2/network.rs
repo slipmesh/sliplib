@@ -6,7 +6,7 @@ use super::name::is_name_character;
 use super::{ClassName, Map, Name, Platform, unique_keys};
 use crate::router::InterfacePattern;
 use crate::{Mark, Obfuscation, Prefix4, Prefix6, Range};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 use sliplib_secrets::wireguard::PrivateKey;
 use std::net::{IpAddr, Ipv4Addr};
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
@@ -55,12 +55,23 @@ pub struct Routing {
     pub bfd: Option<Bfd>,
     #[serde(default)]
     pub direct_interfaces: Vec<InterfacePattern>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "networks")]
     pub learn: Vec<Prefix4>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "networks")]
     pub announce: Vec<Prefix4>,
     #[serde(default, deserialize_with = "unique_keys")]
     pub classes: Map<ClassName, Class>,
+}
+
+fn networks<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Prefix4>, D::Error> {
+    let prefixes = Vec::<Prefix4>::deserialize(deserializer)?;
+    match prefixes.iter().find(|prefix| prefix.0 != prefix.0.trunc()) {
+        None => Ok(prefixes),
+        Some(Prefix4(prefix)) => Err(de::Error::custom(format_args!(
+            "{prefix} has host bits set - write the network, {}",
+            prefix.trunc()
+        ))),
+    }
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]
@@ -292,9 +303,9 @@ pub struct NodeWireguard {
 pub struct NodeRouting {
     #[serde(default)]
     pub direct_interfaces: Vec<InterfacePattern>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "networks")]
     pub learn: Vec<Prefix4>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "networks")]
     pub announce: Vec<Prefix4>,
 }
 
@@ -692,6 +703,10 @@ mod tests {
             "{nodes: {node-a: {routing: {direct_interfaces: [198.51.100.0/25]}}}}",
             "{routing: {learn: [\"3fff::/64\"]}}",
             "{routing: {announce: [203.0.113.64]}}",
+            "{routing: {learn: [203.0.113.64/24]}}",
+            "{routing: {announce: [203.0.113.64/24]}}",
+            "{nodes: {node-a: {routing: {learn: [203.0.113.64/24]}}}}",
+            "{nodes: {node-a: {routing: {announce: [203.0.113.64/24]}}}}",
             "{addressing: {loopback: {ipv4: \"3fff::/64\"}}}",
             "{addressing: {tunnel: {link_local: 198.51.100.0/25}}}",
             "{nodes: {node-a: {node_id: one}}}",

@@ -12,7 +12,7 @@ const LOOKUP_TIMEOUT: Duration = Duration::from_secs(15);
 pub enum Error {
     #[error("no answer within {LOOKUP_TIMEOUT:?}")]
     Timeout,
-    #[error("the lookup failed: {0}")]
+    #[error("the lookup failed")]
     Lookup(#[source] std::io::Error),
 }
 

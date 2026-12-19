@@ -73,7 +73,7 @@ fn mint_writes_into_the_network_document_wherever_it_stands_in_the_file() {
 }
 
 #[test]
-fn check_refuses_a_file_without_the_interface_prefix_once_naming_mint() {
+fn check_refuses_a_file_without_the_interface_prefix_naming_it_and_mint() {
     let config = minted();
     edited(&config, |network| {
         network["mesh"]
@@ -83,10 +83,15 @@ fn check_refuses_a_file_without_the_interface_prefix_once_naming_mint() {
     });
     let checked = config.run(&["check"]);
     assert_eq!(checked.code, Some(1));
-    assert_eq!(
-        checked.stderr,
-        format!("{}\n", sliplib_mesh::network::Error::NoInterfacePrefix)
-    );
+    let file = config.path.display().to_string();
+    for told in [file.as_str(), "slipmesh mint"] {
+        assert_eq!(
+            checked.stderr.matches(told).count(),
+            1,
+            "{}",
+            checked.stderr
+        );
+    }
 }
 
 #[test]

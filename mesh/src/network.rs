@@ -4,13 +4,31 @@ use sliplib_config::v2::network::{InterfacePrefix, Network, Node};
 use sliplib_config::v2::{File, Platform, Sessions};
 use sliplib_config::{Prefix4, Prefix6};
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::path::PathBuf;
 
 /// Why files that read give no mesh.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("mesh.interface_prefix is not set - `slipmesh mint` writes it")]
-    NoInterfacePrefix,
+    #[error(
+        "mesh.interface_prefix is not set{} - `slipmesh mint` writes it",
+        shown(files)
+    )]
+    NoInterfacePrefix {
+        /// None for a text given as it is.
+        files: Vec<PathBuf>,
+    },
+}
+
+fn shown(files: &[PathBuf]) -> String {
+    let shown: Vec<String> = files
+        .iter()
+        .map(|file| file.display().to_string())
+        .collect();
+    match &shown[..] {
+        [] => String::new(),
+        files => format!(" in {}", files.join(", ")),
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -64,11 +82,14 @@ pub struct Addresses {
 impl<'a> Mesh<'a> {
     pub fn of(files: &'a File) -> Result<Self, Error> {
         let network = files.network();
-        let interface_prefix = network
-            .mesh
-            .interface_prefix
-            .as_ref()
-            .ok_or(Error::NoInterfacePrefix)?;
+        let interface_prefix =
+            network
+                .mesh
+                .interface_prefix
+                .as_ref()
+                .ok_or_else(|| Error::NoInterfacePrefix {
+                    files: files.paths().to_vec(),
+                })?;
         Ok(Self {
             network,
             sessions: files.sessions(),

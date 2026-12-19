@@ -384,6 +384,13 @@ impl Sources {
         })
     }
 
+    fn paths(&self) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .filter_map(|file| Some(file.path()?.to_owned()))
+            .collect()
+    }
+
     /// In the order they are read.
     pub fn files(&self) -> &[SourceFile] {
         &self.files
@@ -800,6 +807,7 @@ pub fn check_blocks(sources: &Sources) -> Result<(), Error> {
 }
 
 pub struct File {
+    paths: Vec<PathBuf>,
     network: Network,
     sessions: Sessions,
     laid: Value,
@@ -835,11 +843,7 @@ impl File {
     /// A refusal about no document in particular names the files read.
     pub fn read(sources: &Sources) -> Result<Self, Error> {
         Self::read_documents(sources).map_err(|refusal| {
-            let paths: Vec<PathBuf> = sources
-                .files
-                .iter()
-                .filter_map(|file| Some(file.path.as_deref()?.to_owned()))
-                .collect();
+            let paths = sources.paths();
             match refusal {
                 Error::NoNetwork | Error::Invalid(_) | Error::Groups(_) if !paths.is_empty() => {
                     Error::Files {
@@ -933,6 +937,7 @@ impl File {
             }
         }
         Ok(Self {
+            paths: sources.paths(),
             network,
             sessions,
             laid: written,
@@ -942,6 +947,11 @@ impl File {
             patches,
             vars,
         })
+    }
+
+    /// As given; none for a text given as it is.
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.paths
     }
 
     /// What is in force under each node's `routing` and in each link's block.

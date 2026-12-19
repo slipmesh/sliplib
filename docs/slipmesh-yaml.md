@@ -403,9 +403,10 @@ Besides its own loopback, a node comes to announce an IPv4 prefix in three ways:
 - `announce`, for a prefix the node answers for without having it connected, as with the service
   range of such a cluster: the node holds it on its loopback and announces it as written.
 
-An entry of `learn` or `announce` that is not an IPv4 prefix is refused. A node that has no part in
-those ranges, such as a router outside the cluster they belong to, holds `learn: []` and
-`announce: []` in its own `routing`, and neither takes those routes in nor announces them.
+An entry of `learn` or `announce` that is not an IPv4 prefix, or that has host bits set, is refused.
+A node that has no part in those ranges, such as a router outside the cluster they belong to, holds
+`learn: []` and `announce: []` in its own `routing`, and neither takes those routes in nor announces
+them.
 
 With `addressing.tunnel.ipv4`, the pattern of the links' interfaces - the
 [interface prefix](#mesh) and `*` - is added at the end of every node's `direct_interfaces`, unless
@@ -558,8 +559,8 @@ Talos's to check: a node refuses one it does not when its configuration is appli
 
 A mark and its mask fit 32 bits. Without the mask every bit is compared, as `ip rule` does. A mark
 or a mask of `0` is refused, since Talos takes either as none written and the rule would take other
-packets than the text says. A mark without a mask is written in quotes, `"0x100000"`: unquoted, it
-is a number.
+packets than the text says, and so is a mark with bits outside its mask. A mark without a mask is
+written in quotes, `"0x100000"`: unquoted, it is a number.
 
 On `talos` each rule is a `RoutingRuleConfig` document of the node's machine configuration, named
 by its priority and naming no destination, which Talos makes into a rule of each family. A `patch`
@@ -1206,7 +1207,7 @@ documentation.
 | `routing.bgp` | | OSPFv3 and iBGP. | The same. |
 | `routing.direct_interfaces`, `learn`, `announce` | | As the router template has it. The reference one announces the connected networks of the interfaces, the kernel routes inside `learn`, and `announce` as written. | The connected networks of matching interfaces, the connected networks inside `learn`, and `announce` as written. |
 | `routing.bfd` | | A BFD session on every link. | The same. |
-| `routing.classes` | | Each class's `protocol` as an annotation, and each of its rules as a `RoutingRuleConfig` document. | Not served. |
+| `routing.classes` | | Each class's `protocol` as an annotation, and each of its rules as a `RoutingRuleConfig` document. The node's router and firewall daemons get the classes too. | Not served. |
 | `groups` | | Understood, as by every tool. | The same. |
 | `platform` | | The metrics listeners. | No settings. |
 | `template` | | Checked, and given to the node's daemon. A node none reaches gets the generator's reference. | Refused. |

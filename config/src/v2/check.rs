@@ -2,7 +2,7 @@
 
 use super::network::{Addressing, Class, LinkKind, Mesh, Network, Node, Rule};
 use super::{ClassName, Map, Name, Platform};
-use crate::Range;
+use crate::{Mark, Range};
 use sliplib_net::Ipv6Net;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -109,6 +109,14 @@ pub enum Invalid {
         "the route class {class:?} has `table` {table}, one the kernel keeps for itself (0 unspecified, 253 default, 254 main, 255 local) - give it another from 1 to 252, or leave the key out for main"
     )]
     KernelTable { class: ClassName, table: u8 },
+    #[error(
+        "the rule {rule:?} of the route class {class:?} has `mark` {mark}, with bits outside its mask, which are never compared - take them out of the mark, or add them to the mask"
+    )]
+    MarkOutsideMask {
+        class: ClassName,
+        rule: Name,
+        mark: Mark,
+    },
     #[error(
         "the rule {:?} of the route class {:?} and the rule {:?} of the route class {:?} both have priority {priority} - give each rule its own",
         .first.1, .first.0, .second.1, .second.0
@@ -289,7 +297,14 @@ fn classes(classes: &Map<ClassName, Class>) -> Result<(), Invalid> {
                 table,
             });
         }
-        for (rule, Rule { priority, .. }) in &class.rules {
+        for (rule, Rule { priority, mark, .. }) in &class.rules {
+            if let Some(mark) = mark.filter(|mark| mark.value.get() & !mark.mask.get() != 0) {
+                return Err(Invalid::MarkOutsideMask {
+                    class: name.clone(),
+                    rule: rule.clone(),
+                    mark,
+                });
+            }
             if let Some((first_class, first)) = priorities.insert(*priority, (name, rule)) {
                 return Err(Invalid::PriorityTwice {
                     priority: *priority,
@@ -570,6 +585,19 @@ mod tests {
             .unwrap();
             assert_eq!(check(&network), Ok(()));
         }
+    }
+
+    #[test]
+    fn a_mark_takes_no_bits_outside_its_mask() {
+        let marked = |mark: &str| {
+            format!("{{routing: {{classes: {{egress: {{rules: {{egress: {{mark: {mark}}}}}}}}}}}}}")
+        };
+        assert!(matches!(
+            refusal(&marked("0x3/0x1")),
+            Invalid::MarkOutsideMask { class: of, rule, .. }
+                if of == class("egress") && rule == name("egress")
+        ));
+        assert_eq!(checked(&marked("0x1/0x3")), Ok(()));
     }
 
     #[test]
