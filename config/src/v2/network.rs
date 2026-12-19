@@ -600,7 +600,7 @@ mod tests {
         );
         assert_eq!(network.mesh.interface_prefix.unwrap().as_str(), "mesh-");
         assert_eq!(network.mesh.mtu, Some(1320));
-        assert_eq!(network.nodes["router1"].platform, Platform::Routeros);
+        assert_eq!(network.nodes["router1"].platform, Platform::RouterOS);
 
         let endpoint = |node: &str| network.nodes[node].underlay["wan"].endpoint.clone();
         let node_b = endpoint("node-b").unwrap();
@@ -710,7 +710,7 @@ mod tests {
             "{addressing: {loopback: {ipv4: \"3fff::/64\"}}}",
             "{addressing: {tunnel: {link_local: 198.51.100.0/25}}}",
             "{nodes: {node-a: {node_id: one}}}",
-            "{nodes: {node-a: {platform: openwrt}}}",
+            "{nodes: {node-a: {platform: vyos}}}",
             "{nodes: {node a: {platform: talos, node_id: 0.0.0.9, underlay: {wan: {}}}}}",
             "{mesh: {interface_prefix: \"\"}}",
             "{mesh: {interface_prefix: \"mesh*\"}}",

@@ -676,7 +676,7 @@ enum AimedKind {
 impl VarsBlock {
     fn aim(self, place: Place, network: &Network, groups: &Resolved) -> Result<Aim, Error> {
         let platform = self.platform;
-        if let Some(platform @ Platform::Routeros) = platform {
+        if let Some(platform @ (Platform::RouterOS | Platform::OpenWRT)) = platform {
             return Err(Error::NotTaken { place, platform });
         }
         let all: Vec<Name> = network
@@ -2098,7 +2098,7 @@ mod tests {
             let at = place(PATCH, &documents, documents.len() - 1);
             let refusal = refusal(&documents);
             assert!(
-                matches!(&refusal, Error::OtherPlatform { place, platform: Platform::Talos, node, other: Platform::Routeros }
+                matches!(&refusal, Error::OtherPlatform { place, platform: Platform::Talos, node, other: Platform::RouterOS }
                     if *place == at && node.as_str() == "router1"),
                 "{refusal:?}"
             );
@@ -2124,18 +2124,27 @@ mod tests {
     }
 
     #[test]
-    fn a_template_a_patch_or_vars_for_routeros_is_refused() {
-        for (kind, document) in [
-            (TEMPLATE, template("platform: routeros")),
-            (PATCH, patch("platform: routeros", "one")),
-            (VARS, vars(", platform: routeros", "a: 1")),
+    fn a_template_a_patch_or_vars_is_refused_for_a_platform_that_takes_none() {
+        for (kind, refused, document) in [
+            (TEMPLATE, Platform::RouterOS, template("platform: routeros")),
+            (
+                PATCH,
+                Platform::RouterOS,
+                patch("platform: routeros", "one"),
+            ),
+            (
+                VARS,
+                Platform::RouterOS,
+                vars(", platform: routeros", "a: 1"),
+            ),
+            (VARS, Platform::OpenWRT, vars(", platform: openwrt", "a: 1")),
         ] {
             let documents = [network("{}"), document];
             let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
             let at = place(kind, &documents, 1);
             let refusal = refusal(&documents);
             assert!(
-                matches!(&refusal, Error::NotTaken { place, platform: Platform::Routeros } if *place == at),
+                matches!(&refusal, Error::NotTaken { place, platform } if *place == at && *platform == refused),
                 "{refusal:?}"
             );
         }
@@ -2268,7 +2277,7 @@ mod tests {
         let talos = file.platform(Platform::Talos).unwrap();
         assert_eq!(talos.read::<Value>().unwrap(), yaml("{listen: true}"));
         assert_eq!(*talos.place(), place(PLATFORM, &documents, 2));
-        let routeros = file.platform(Platform::Routeros).unwrap();
+        let routeros = file.platform(Platform::RouterOS).unwrap();
         assert_eq!(routeros.read::<Value>().unwrap(), yaml("{metrics: {}}"));
         assert_eq!(*routeros.place(), place(PLATFORM, &documents, 3));
     }

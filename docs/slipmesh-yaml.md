@@ -41,7 +41,7 @@ The keys of the block:
 | --- | --- | --- | --- |
 | `kind` | string | every document | What the document is: one of the kinds below. |
 | `version`, `revision` | integer | `network` | [The format's version and revision](#version-and-revision). |
-| `platform` | `talos` or `routeros` | the kinds for one platform, and optional in `vars` | [The platform](#aiming-a-document-at-nodes) whose tool serves the document. One value. |
+| `platform` | `talos`, `routeros` or `openwrt` | the kinds for one platform, and optional in `vars` | [The platform](#aiming-a-document-at-nodes) whose tool serves the document. One value. |
 | `include`, `exclude` | list of names, or `all` and `none` | the kinds aimed at nodes | [The nodes the document reaches](#aiming-a-document-at-nodes). |
 | `order` | integer, 0 to 65535 | every document, optional, `1000` when left out | [Where the document stands](#several-files) among all the documents read. |
 
@@ -306,6 +306,7 @@ serves, on its own nodes, the documents that reach them.
 | --- | --- |
 | `talos` | the Talos generator, `slipmesh-taloscfg` |
 | `routeros` | the RouterOS tool, `slipmesh-routeros` |
+| `openwrt` | no tool configures its nodes yet |
 
 A setting that the tools of more than one platform need stands in the network: `announce` is one,
 since every platform builds a node's announcements from it. A key only one platform understands
@@ -467,7 +468,7 @@ sessions:
   west: {reflectors: [west-core], clients: [west]}
 ```
 
-A reflector is a node of either platform, and one group may mix them.
+A reflector is a node of any platform, and one group may mix them.
 
 Refused:
 
@@ -587,7 +588,7 @@ nodes:
 
 | key | type | required | what it is |
 | --- | --- | --- | --- |
-| `platform` | `talos` or `routeros` | yes | [Who configures the node](#who-serves-a-document). Any other value is an error. |
+| `platform` | `talos`, `routeros` or `openwrt` | yes | [Who configures the node](#who-serves-a-document). Any other value is an error. |
 | `node_id` | string in the form of an IPv4 address | yes | The node's identity, from which [its addresses are derived](#what-a-node-gets). Unique among nodes, not `0.0.0.0`, and no wider than the host part of any network it is added to. |
 | `underlay` | mapping | yes | [What the node reaches the world through](#underlay), exactly one entry. |
 | `wireguard` | mapping | written by `slipmesh mint` | Its one key, `private_key`, is a WireGuard private key: the node's one identity on every link of type `wireguard` or `amneziawg`. |
@@ -698,10 +699,10 @@ OSPFv3, which run over every link.
 
 Which platform serves which type:
 
-| type | `talos` | `routeros` |
-| --- | --- | --- |
-| `wireguard` | served | served |
-| `amneziawg` | served | refused |
+| type | `talos` | `routeros` | `openwrt` |
+| --- | --- | --- | --- |
+| `wireguard` | served | served | served |
+| `amneziawg` | served | refused | served |
 
 A new type is a new value of `type` with a block of its own: on a link, and under `mesh` or on a
 node where the type needs keys there. Like any new key, it reaches the tools with a release of
@@ -761,7 +762,8 @@ mesh:
 `0` switches it off. From a range the kernel module draws an interval each time it sets the timer;
 a range starts at 1 or above, since a draw of 0 would send at once. An end sends the keepalive to a
 peer it dials, one whose `underlay` has an `endpoint`; an end that only waits to be dialed sends
-none. `talos` serves it on both types, and `routeros` on `wireguard`, the one type it serves.
+none. `talos` and `openwrt` serve it on both types, and `routeros` on `wireguard`, the one type it
+serves.
 
 The generator writes `persistent_keepalive` into the entry of every peer an end dials, the default
 of its type included, and into none other.
@@ -957,9 +959,9 @@ installs for what runs over the mesh. With `routing.bfd`, a BFD session watches 
 
 #### The mark of the links
 
-On `talos`, every link's interface puts the mark of the rule `uplink-replies` of the class
-`egress`, without its mask, on its own outer packets, so that they leave by `main` whatever the
-`egress` table holds. Without the class, the rule or its mark none is set, and an interface that
+On `talos` and `openwrt`, every link's interface puts the mark of the rule `uplink-replies` of the
+class `egress`, without its mask, on its own outer packets, so that they leave by `main` whatever
+the `egress` table holds. Without the class, the rule or its mark none is set, and an interface that
 has one keeps it. `routeros` does not serve it.
 
 #### The MTU of the mesh
@@ -1018,8 +1020,9 @@ way to remove. A link's `ends` name nodes, never a group.
 The documents of a platform are written in its terms and name it in their `slipmesh:` block. They
 may stand in the files of the network or in files of their own. Today the one such platform is
 `talos`: `routeros` has no settings, templates or documents of its own and needs no `platform`
-document. One is taken, and the RouterOS tool refuses any key in its body; a `template`, a `patch`
-or a `vars` that names `routeros` is refused.
+document. One is taken, and the RouterOS tool refuses any key in its body. One for `openwrt` is
+taken too, and nothing reads its body yet. A `template`, a `patch` or a `vars` that names `routeros`
+or `openwrt` is refused.
 
 ### `platform`
 

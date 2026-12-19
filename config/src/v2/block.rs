@@ -12,14 +12,16 @@ use std::marker::PhantomData;
 #[serde(rename_all = "lowercase")]
 pub enum Platform {
     Talos,
-    Routeros,
+    RouterOS,
+    OpenWRT,
 }
 
 impl fmt::Display for Platform {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Talos => "talos",
-            Self::Routeros => "routeros",
+            Self::RouterOS => "routeros",
+            Self::OpenWRT => "openwrt",
         })
     }
 }
@@ -460,7 +462,8 @@ mod tests {
     #[test]
     fn a_platform_reads_as_the_files_write_it() {
         assert_eq!(Platform::Talos.to_string(), "talos");
-        assert_eq!(Platform::Routeros.to_string(), "routeros");
+        assert_eq!(Platform::RouterOS.to_string(), "routeros");
+        assert_eq!(Platform::OpenWRT.to_string(), "openwrt");
     }
 
     fn aim(keys: &str) -> (Include, Exclude) {

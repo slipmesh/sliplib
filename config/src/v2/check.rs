@@ -234,9 +234,9 @@ fn nodes(nodes: &Map<Name, Node>) -> Result<(), Invalid> {
 
 fn serves(platform: Platform, kind: &LinkKind) -> bool {
     match (platform, kind) {
-        (Platform::Talos, LinkKind::Wireguard(_) | LinkKind::Amneziawg(_))
-        | (Platform::Routeros, LinkKind::Wireguard(_)) => true,
-        (Platform::Routeros, LinkKind::Amneziawg(_)) => false,
+        (Platform::Talos | Platform::OpenWRT, LinkKind::Wireguard(_) | LinkKind::Amneziawg(_))
+        | (Platform::RouterOS, LinkKind::Wireguard(_)) => true,
+        (Platform::RouterOS, LinkKind::Amneziawg(_)) => false,
     }
 }
 
@@ -503,7 +503,7 @@ mod tests {
                     link: name("b-r1"),
                     kind: "amneziawg",
                     node: name("router1"),
-                    platform: Platform::Routeros,
+                    platform: Platform::RouterOS,
                 }),
             ),
             // Whatever the order of its ends.
@@ -530,6 +530,12 @@ mod tests {
             // other two.
             (
                 "{mesh: {links: {b-c: {type: wireguard, ends: {node-b: {}, node-c: {}}, wireguard: {port: 51832}}}}}",
+                Ok(()),
+            ),
+            (
+                "{nodes: {router2: {platform: openwrt, node_id: 0.0.0.9, underlay: {wan: {}}}}, mesh: {links: \
+                 {b-r2: {type: amneziawg, ends: {node-b: {}, router2: {}}, amneziawg: {port: 1}}, \
+                 c-r2: {type: wireguard, ends: {node-c: {}, router2: {}}, wireguard: {port: 2}}}}}",
                 Ok(()),
             ),
         ] {

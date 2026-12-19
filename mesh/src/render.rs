@@ -75,7 +75,7 @@ pub(crate) fn bgp_peers_for(mesh: &Mesh<'_>, node_name: &str) -> Vec<BgpPeerEntr
         .collect()
 }
 
-/// What every end of the mesh runs, Talos and RouterOS alike: a hello or dead changed at one end
+/// What every end of the mesh runs, whatever its platform: a hello or dead changed at one end
 /// alone breaks its adjacencies.
 const OSPF: OspfSettings = OspfSettings {
     hello_s: 10,
@@ -84,13 +84,16 @@ const OSPF: OspfSettings = OspfSettings {
 };
 
 /// The loopbacks, and a link-local without which OSPFv3 originates no prefix of the interface.
-/// Talos derives it from the IPv6 loopback; RouterOS shares its links' one, and has none on no link.
+/// Talos and OpenWrt derive it from the IPv6 loopback; RouterOS shares its links' one, and has none
+/// on no link.
 fn router_loopback_addresses(mesh: &Mesh<'_>, name: &str, node: &Node) -> Vec<Prefix> {
     let own = mesh.addresses(node);
     let Loopbacks { ipv4, ipv6 } = own.loopback;
     let link_local = match node.platform {
-        Platform::Talos => Some(addressing::link_local_from_loopback(ipv6.0.addr())),
-        Platform::Routeros => mesh.needs_a_key(name).then_some(own.link_local),
+        Platform::Talos | Platform::OpenWRT => {
+            Some(addressing::link_local_from_loopback(ipv6.0.addr()))
+        }
+        Platform::RouterOS => mesh.needs_a_key(name).then_some(own.link_local),
     };
     let mut addresses = vec![Prefix(ipv4.0.into()), Prefix(ipv6.0.into())];
     addresses.extend(link_local.map(link_local_prefix));
@@ -425,7 +428,8 @@ mod tests {
         let network = example(&format!(
             "{{addressing: {{tunnel: {{link_local: fe80::ab:cd00/120}}}}, \
              nodes: {{node-d: {NODE_D}, \
-             node-e: {{platform: routeros, node_id: 0.0.0.6, underlay: {{wan: {{}}}}}}}}}}"
+             node-e: {{platform: routeros, node_id: 0.0.0.6, underlay: {{wan: {{}}}}}}, \
+             node-f: {{platform: openwrt, node_id: 0.0.0.7, underlay: {{wan: {{}}}}}}}}}}"
         ));
         let router_lo = |node| {
             configs_of(&network, node)
@@ -451,6 +455,10 @@ mod tests {
         assert_eq!(
             router_lo("node-e"),
             ["198.51.100.6/32", "3fff:0:0:1::6/128"]
+        );
+        assert_eq!(
+            router_lo("node-f"),
+            ["198.51.100.7/32", "3fff:0:0:1::7/128", "fe80::7/64"]
         );
     }
 
