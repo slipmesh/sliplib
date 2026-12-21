@@ -12,6 +12,7 @@ use sliplib_config::v2::{File, Platform};
 use sliplib_mesh::Mesh;
 use sliplib_mesh::network::NodeError;
 use sliplib_mesh::render::{NodeConfigs, node_configs};
+use ssh::Ssh;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -51,6 +52,11 @@ pub enum ReadError {
 }
 
 impl Targets {
+    /// `node` reached as the command line asks.
+    pub fn ssh(&self, node: &str) -> Ssh {
+        Ssh::new(node, self.user.as_deref())
+    }
+
     /// The configs of each node the command takes, a node of `platform`, in the order
     /// [`Mesh::nodes_on`] gives.
     pub fn read_nodes(&self, platform: Platform) -> Result<Vec<(String, NodeConfigs)>, ReadError> {
@@ -212,6 +218,19 @@ mod tests {
             diff: false,
             user: None,
         }
+    }
+
+    #[test]
+    fn a_node_is_reached_as_the_user_the_command_line_names() {
+        let targets = Targets {
+            user: Some("ops".to_owned()),
+            ..taking(&test_support::written(""), &[])
+        };
+        let ssh = targets.ssh("router1");
+        assert_eq!(
+            ssh.args(None),
+            ["-o", "BatchMode=yes", "-l", "ops", "--", "router1"]
+        );
     }
 
     #[test]
