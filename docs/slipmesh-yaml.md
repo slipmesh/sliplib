@@ -1019,10 +1019,9 @@ way to remove. A link's `ends` name nodes, never a group.
 
 The documents of a platform are written in its terms and name it in their `slipmesh:` block. They
 may stand in the files of the network or in files of their own. Today the one such platform is
-`talos`: `routeros` has no settings, templates or documents of its own and needs no `platform`
-document. One is taken, and the RouterOS tool refuses any key in its body. One for `openwrt` is
-taken too, and nothing reads its body yet. A `template`, a `patch` or a `vars` that names `routeros`
-or `openwrt` is refused.
+`talos`: `routeros` and `openwrt` have no settings, templates or documents of their own and need
+no `platform` document. One is taken while its body is empty, and refused naming the first key it
+holds. A `template`, a `patch` or a `vars` that names `routeros` or `openwrt` is refused.
 
 ### `platform`
 

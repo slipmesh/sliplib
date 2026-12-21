@@ -29,6 +29,10 @@ exclude_re = [
     # Runs the `nft` binary, which needs root; `apply` changes the node's ruleset. `succeeded`,
     # `transaction` and `all_listed` hold what they decide.
     "nft.rs:.*replace (apply|all_present) ",
+    # A key for other crates' tests, which fail without a valid one.
+    "replace fixture_key -> ",
+    # What a tool prints and logs: each tool's own tests run its binary and read them.
+    "tool/src/lib.rs:.*replace (Counts::log|print_diff) with \\(\\)",
     # A cut wholly below a network leaves it whole: starting the run of cuts earlier costs time
     # alone.
     "replace < with == in subtract",

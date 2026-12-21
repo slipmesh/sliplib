@@ -10,10 +10,11 @@ the command-line tool for `slipmesh.yaml` itself.
 | [`sliplib-fs`](fs) | Files written whole, and only when their text changes |
 | [`sliplib-yaml`](yaml) | Multi-document YAML files read into values, edited and turned back into text |
 | [`sliplib-runtime`](runtime) | Logging and shutdown set up the same way for every daemon and tool, and a daemon's Prometheus endpoint |
-| [`sliplib-secrets`](secrets) | Secrets `Debug` never prints, and WireGuard keys: decoding, generation, the public key |
+| [`sliplib-secrets`](secrets) | Secrets `Debug` never prints, secrets masked by value in output, and WireGuard keys: decoding, generation, the public key |
 | [`sliplib-config`](config) | `slipmesh.yaml`, its schema and its loader, and what every platform's daemons share of their configs, with its checks |
 | [`sliplib-mesh`](mesh) | A node's `awg` and `router` configs, computed from `slipmesh.yaml` |
 | [`sliplib-kube`](kube) | The start every agent in a Kubernetes cluster shares, and a watch of one object |
+| [`sliplib-tool`](tool) | The command line and the diff output every platform tool shares |
 | [`sliplib-awg`](awg) | AmneziaWG interfaces converged through the kernel module, and the routes of their tracked peers kept by handshake |
 
 The crates and the tool are one workspace with one version and one tag.
@@ -224,6 +225,20 @@ needs a prefix and a number of its own.
 `Secret` and `wireguard::PrivateKey` print `<redacted>` in `Debug`. `PrivateKey::generate`,
 `public_key` and `decode_key` work on WireGuard's base64 keys; `==` compares keys as X25519 uses
 them, so RouterOS's clamped form of a key equals the key.
+
+`mask::Masker` takes every secret value a tool knows and replaces each occurrence in a text,
+whatever field holds it: `mask` by `<redacted>`, `mask_pair` the two sides of a diff by
+`<redacted>` where a value stands on both and by `<redacted, old>` or `<redacted, new>` where on
+one. `AwgConfig::secrets` gives the values an `awg` config holds. The feature `test-support` adds
+`wireguard::fixture_key`, a key made of a label, for the tests of a crate that depends on this one.
+
+### `sliplib-tool`
+
+`Targets`, flattened into a command of a platform tool's own, gives every tool one command line:
+`slipmesh-<platform> <command> --in <file>... [--node <node>]... [--check] [--diff]`. Without
+`--node` the command takes every node of its platform (`Mesh::nodes_on`); `--check` writes nothing;
+`--diff` prints what changes, and with `--check` what would. `print_diff` colours a diff's lines
+by their first character, `Counts::log` logs what a command changed on a node.
 
 ## Development
 
