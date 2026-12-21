@@ -25,8 +25,8 @@ pub struct Held<D> {
 }
 
 /// Every held row is the tool's: one it does not want is removed. A row is matched by `key`;
-/// `unchanged` takes the held value, then the desired one. What is added keeps the order of
-/// `desired`.
+/// `unchanged` takes the held value, then the desired one. A key desired twice takes its last
+/// value; what is added keeps the order of `desired`.
 pub fn diff<D: Clone, K: Eq + Hash>(
     current: &[Held<D>],
     desired: &[D],
@@ -51,7 +51,7 @@ pub fn diff<D: Clone, K: Eq + Hash>(
 
     let add = desired
         .iter()
-        .filter(|d| desired_by_key.contains_key(&key(d)))
+        .filter_map(|d| desired_by_key.remove(&key(d)))
         .cloned()
         .collect();
 
@@ -112,6 +112,16 @@ mod tests {
             .collect();
         let desired: Vec<(&'static str, u8)> = names.iter().map(|n| (*n, 0)).collect();
         assert_eq!(plan(&[], &desired).add, desired);
+    }
+
+    #[test]
+    fn a_key_desired_twice_is_added_or_updated_once_with_its_last_value() {
+        let desired = [("twice", 1), ("other", 1), ("twice", 2)];
+        assert_eq!(plan(&[], &desired).add, [("twice", 2), ("other", 1)]);
+        let current = [held("*1", ("twice", 1))];
+        let result = plan(&current, &desired);
+        assert_eq!(result.update, [("*1".to_owned(), ("twice", 2))]);
+        assert_eq!(result.add, [("other", 1)]);
     }
 
     #[test]

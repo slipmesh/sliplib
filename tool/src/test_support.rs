@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 /// `node-a`, of `talos`, with an endpoint, and `node-b`, of the tool's platform, without, on the
 /// link `a-b`.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct TwoNodes<'a> {
     /// The link's type and settings: `wireguard: {port: 51820}`; the first key is its type.
     pub link: &'a str,
@@ -16,6 +16,18 @@ pub struct TwoNodes<'a> {
     pub nodes: &'a str,
     /// Lines of further links.
     pub links: &'a str,
+}
+
+/// A link of type `wireguard`, nothing more.
+impl Default for TwoNodes<'_> {
+    fn default() -> Self {
+        Self {
+            link: "wireguard: {port: 51820}",
+            own: "",
+            nodes: "",
+            links: "",
+        }
+    }
 }
 
 impl TwoNodes<'_> {

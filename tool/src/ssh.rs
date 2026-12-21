@@ -16,6 +16,8 @@ pub enum SshError {
         stdout: String,
         stderr: String,
     },
+    #[error("failed to write to ssh")]
+    Write(#[source] std::io::Error),
     #[error("{node} printed what is not UTF-8")]
     NotUtf8 { node: String },
 }
@@ -43,27 +45,34 @@ impl Ssh {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(SshError::Spawn)?;
-        if let Some(mut stdin) = child.stdin.take() {
-            // ssh gone early fails the write: its exit status and output say why.
-            let _ = stdin.write_all(input.as_bytes());
-        }
+        let written = match child.stdin.take() {
+            Some(mut stdin) => stdin.write_all(input.as_bytes()),
+            None => Ok(()),
+        };
         let output = child.wait_with_output().map_err(SshError::Spawn)?;
+        self.outcome(command, output, written)
+    }
+
+    fn outcome(
+        &self,
+        command: Option<&str>,
+        output: Output,
+        written: std::io::Result<()>,
+    ) -> Result<String, SshError> {
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
         if !output.status.success() {
-            return Err(self.failed(output));
+            return Err(SshError::Failed {
+                node: self.node.clone(),
+                status: output.status,
+                // A command's output is its data, which may hold a key; a console's is its answer.
+                stdout: command.map_or_else(|| text(&output.stdout), |_| String::new()),
+                stderr: text(&output.stderr),
+            });
         }
+        written.map_err(SshError::Write)?;
         String::from_utf8(output.stdout).map_err(|_| SshError::NotUtf8 {
             node: self.node.clone(),
         })
-    }
-
-    fn failed(&self, output: Output) -> SshError {
-        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
-        SshError::Failed {
-            node: self.node.clone(),
-            status: output.status,
-            stdout: text(&output.stdout),
-            stderr: text(&output.stderr),
-        }
     }
 
     /// A prompt would hang a run nobody watches: `BatchMode` makes it a failure.
@@ -126,16 +135,43 @@ mod tests {
         assert_eq!(chain.matches(&cause).count(), 1, "{chain}");
     }
 
-    #[test]
-    fn a_failure_names_the_node_and_carries_both_outputs() {
-        let output = Output {
-            status: ExitStatus::from_raw(1 << 8),
+    fn exited(code: i32) -> Output {
+        Output {
+            status: ExitStatus::from_raw(code << 8),
             stdout: b"failure: refused\n".to_vec(),
             stderr: b"warning\n".to_vec(),
-        };
-        let error = Ssh::new("router1", None).failed(output).to_string();
-        for part in ["router1", "failure: refused", "warning"] {
-            assert!(error.contains(part), "{error}");
         }
+    }
+
+    #[test]
+    fn a_failure_without_a_command_carries_both_outputs_and_with_one_its_errors_alone() {
+        let ssh = Ssh::new("router1", None);
+        let console = ssh
+            .outcome(None, exited(1), Ok(()))
+            .unwrap_err()
+            .to_string();
+        for part in ["router1", "failure: refused", "warning"] {
+            assert!(console.contains(part), "{console}");
+        }
+        let command = ssh
+            .outcome(Some("uci show"), exited(1), Ok(()))
+            .unwrap_err()
+            .to_string();
+        assert!(command.contains("warning"), "{command}");
+        assert!(!command.contains("failure: refused"), "{command}");
+    }
+
+    #[test]
+    fn input_ssh_did_not_take_fails_a_run_it_ended_well_and_output_is_given_back() {
+        let ssh = Ssh::new("router1", None);
+        let broken = std::io::Error::from(std::io::ErrorKind::BrokenPipe);
+        assert!(matches!(
+            ssh.outcome(Some("uci batch"), exited(0), Err(broken)),
+            Err(SshError::Write(_))
+        ));
+        assert_eq!(
+            ssh.outcome(Some("uci show"), exited(0), Ok(())).unwrap(),
+            "failure: refused\n"
+        );
     }
 }

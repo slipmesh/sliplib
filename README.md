@@ -234,25 +234,29 @@ one. `AwgConfig::secrets` gives the values an `awg` config holds. The feature `t
 
 ### `sliplib-tool`
 
-`Targets`, flattened into a command of a platform tool's own, gives every tool one command line:
-`slipmesh-<platform> <command> --in <file>... [--node <node>]... [--user <user>] [--check]
-[--diff]`. Without `--node` the command takes every node of its platform (`Mesh::nodes_on`), and
-`Targets::read_nodes` gives the configs of each. `ssh::Ssh` reaches a node as `ssh -o
-BatchMode=yes [-l <user>] -- <node> [<command>]`: `~/.ssh/config` gives the host name, port, key
-and user, `--user` the user over it; `run` passes its input on standard input, which the node runs
-itself when there is no command, and gives back standard output, or the exit status and both
-outputs. `--check` writes nothing;
-`--diff` prints what changes, and with `--check` what would.
+`Targets` gives every tool one command line: `slipmesh-<platform> apply --in <file>... [--node
+<node>]... [--user <user>] [--check] [--diff]`. Without `--node` the command takes every node of
+its platform (`Mesh::nodes_on`), a node named twice once, and `Targets::read_nodes` gives the
+configs of each. `--check` writes nothing; `--diff` prints what changes, and with `--check` what
+would.
 
-`main(tool, run)` is a tool's whole `main`: it sets up logging, parses the command line, calls
-`run`, prints the diff lines of the `Report` it returns when `--diff` is set, logs the `Counts` of
-each node, or logs the error as its whole chain, and gives the exit code. `print_diff` colours a
-diff's lines by their first character, for a tool that keeps a `main` of its own.
+`ssh::Ssh` reaches a node as `ssh -o BatchMode=yes [-l <user>] -- <node> [<command>]`:
+`~/.ssh/config` gives the host name, port, key and user, `--user` the user over it. `run` passes
+its input on standard input, which the node runs itself when there is no command, and gives back
+standard output. A failure carries the exit status and standard error, and standard output too
+when there is no command: a command's output is its data, which may hold a key.
+
+`main(cli, platform, converge)` is a tool's whole `main`: it sets up logging, adds the command
+`apply` with these flags to `cli` (the tool's `clap::command!()`) and parses it, reads the nodes
+the command takes and calls `converge` on each in turn. As soon as a node is done its diff is
+printed under a `<node>:` line when `--diff` is set and what changed is logged; the first error
+stops the run, is logged with every cause and gives the exit code 1. `print_diff` colours a diff's
+lines by their first character, for a tool that keeps a `main` of its own.
 `plan::diff(current, desired, key, unchanged)` plans one table: held rows matched by `key` are
-updated where `unchanged` says so, the others removed, and what is missing added in the order of
-`desired`. The feature `test-support` adds `test_support::TwoNodes`, the text of a network of
-`node-a` on `talos` and `node-b` on the tool's platform, and `written`, a file of it in a
-directory of its own.
+updated unless `unchanged` says so, the others removed, and what is missing added in the order of
+`desired`; a key desired twice takes its last value. The feature `test-support` adds
+`test_support::TwoNodes`, the text of a network of `node-a` on `talos` and `node-b` on the tool's
+platform, and `written`, a file of it in a directory of its own.
 
 ## Development
 

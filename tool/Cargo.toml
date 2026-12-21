@@ -13,6 +13,7 @@ description = "The command line and the output every slipmesh platform tool shar
 test-support = ["dep:sliplib-secrets", "dep:tempfile", "sliplib-secrets/test-support"]
 
 [dependencies]
+anyhow.workspace = true
 anstream.workspace = true
 anstyle.workspace = true
 clap.workspace = true

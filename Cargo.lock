@@ -2271,6 +2271,7 @@ version = "0.41.0"
 dependencies = [
  "anstream",
  "anstyle",
+ "anyhow",
  "clap",
  "sliplib-config",
  "sliplib-mesh",

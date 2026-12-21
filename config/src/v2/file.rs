@@ -2353,14 +2353,16 @@ mod tests {
 
     #[test]
     fn a_platform_document_of_a_platform_without_settings_is_refused_if_it_holds_one() {
-        for (platform, text) in [
+        for (platform, text, held) in [
             (
                 Platform::RouterOS,
                 "slipmesh: {kind: platform, platform: routeros}\nmetrics: {}\n",
+                "metrics",
             ),
             (
                 Platform::OpenWRT,
                 "slipmesh: {kind: platform, platform: openwrt}\nfirewall: {}\n",
+                "firewall",
             ),
         ] {
             let documents = [network("{}").as_str(), text].map(str::to_owned);
@@ -2369,7 +2371,7 @@ mod tests {
             let refusal = refusal(&documents);
             assert!(
                 matches!(&refusal, Error::NoSettings { place, platform: refused, key }
-                    if *place == at && *refused == platform && key != "slipmesh"),
+                    if *place == at && *refused == platform && key == held),
                 "{refusal:?}"
             );
         }

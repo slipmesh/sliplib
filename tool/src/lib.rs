@@ -1,11 +1,13 @@
-//! What every platform tool shares: `slipmesh-<platform> <command> --in <file>... [--node
-//! <node>]... [--check] [--diff]`, and how it prints what changes.
+//! What every platform tool shares: `slipmesh-<platform> apply --in <file>... [--node <node>]...
+//! [--user <user>] [--check] [--diff]`, and how it prints what changes.
 
 pub mod plan;
 pub mod ssh;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
+use anyhow::Context;
+use clap::{Args, FromArgMatches};
 use sliplib_config::v2::{File, Platform};
 use sliplib_mesh::Mesh;
 use sliplib_mesh::network::NodeError;
@@ -64,64 +66,78 @@ impl Targets {
     }
 }
 
-/// What a command did on each node it took.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Report {
-    pub check: bool,
-    pub diff: bool,
-    pub nodes: Vec<Converged>,
-}
-
-/// One node: the lines of its diff and what changed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What converging one node did, or with `--check` would do.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Converged {
-    pub node: String,
     pub diff_lines: Vec<String>,
     pub counts: Counts,
 }
 
-impl Report {
-    pub fn of(targets: &Targets, nodes: Vec<Converged>) -> Self {
-        Self {
-            check: targets.check,
-            diff: targets.diff,
-            nodes,
-        }
-    }
-
-    /// The lines `--diff` prints, none without it.
-    fn shown(&self) -> impl Iterator<Item = &str> {
-        self.nodes
-            .iter()
-            .filter(|_| self.diff)
-            .flat_map(|node| node.diff_lines.iter().map(String::as_str))
-    }
-}
-
-/// The `main` of a tool: logging set up, its command line parsed and `run` on it, then the
-/// report or the error, which is logged as its whole chain. `tool` names the tool in that line.
-pub fn main<C: clap::Parser, E: std::fmt::Display>(
-    tool: &str,
-    run: impl FnOnce(&C) -> Result<Report, E>,
+/// A tool's whole `main`: logging set up, `cli` with the command `apply` parsed, then `converge`
+/// on each node the command takes, in turn. Each node's diff is printed with `--diff` and its
+/// counts logged as soon as it is done; the first error stops the run and is logged as its whole
+/// chain. `cli` gives the tool's name, version and about: `clap::command!()`.
+pub fn main(
+    cli: clap::Command,
+    platform: Platform,
+    converge: impl FnMut(&Targets, &str, NodeConfigs) -> anyhow::Result<Converged>,
 ) -> ExitCode {
     sliplib_runtime::init_tracing();
-    finish(tool, run(&C::parse()))
-}
-
-fn finish<E: std::fmt::Display>(tool: &str, result: Result<Report, E>) -> ExitCode {
-    match result {
-        Ok(report) => {
-            print_diff(report.shown());
-            for node in &report.nodes {
-                node.counts.log(&node.node, report.check);
-            }
-            ExitCode::SUCCESS
+    let tool = cli.get_name().to_owned();
+    let targets = targets(&command(cli).get_matches());
+    let done = |node: &str, converged: &Converged| {
+        if targets.diff {
+            print_diff(shown(node, converged));
         }
+        converged.counts.log(node, targets.check);
+    };
+    match apply(&targets, platform, converge, done) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            tracing::error!(error = format!("{e:#}"), "{tool} failed");
+            tracing::error!(error = failure_text(&e), "{tool} failed");
             ExitCode::FAILURE
         }
     }
+}
+
+const APPLY: &str = "apply";
+
+/// `cli` with the command `apply` and its flags.
+fn command(cli: clap::Command) -> clap::Command {
+    let apply =
+        clap::Command::new(APPLY).about("Converge the nodes to their state in slipmesh.yaml");
+    cli.subcommand_required(true)
+        .subcommand(Targets::augment_args(apply))
+}
+
+fn targets(matches: &clap::ArgMatches) -> Targets {
+    let apply = matches.subcommand_matches(APPLY).unwrap_or(matches);
+    Targets::from_arg_matches(apply).unwrap_or_else(|e| e.exit())
+}
+
+fn apply(
+    targets: &Targets,
+    platform: Platform,
+    mut converge: impl FnMut(&Targets, &str, NodeConfigs) -> anyhow::Result<Converged>,
+    mut done: impl FnMut(&str, &Converged),
+) -> anyhow::Result<()> {
+    for (node, configs) in targets.read_nodes(platform)? {
+        let converged = converge(targets, &node, configs).with_context(|| node.clone())?;
+        done(&node, &converged);
+    }
+    Ok(())
+}
+
+/// A node's diff under a line that names it.
+fn shown(node: &str, converged: &Converged) -> Vec<String> {
+    std::iter::once(format!("{node}:"))
+        .chain(converged.diff_lines.iter().cloned())
+        .collect()
+}
+
+/// The error and every cause.
+fn failure_text(error: &anyhow::Error) -> String {
+    format!("{error:#}")
 }
 
 /// What a command changed on one node, or with `--check` would.
@@ -133,7 +149,7 @@ pub struct Counts {
 }
 
 impl Counts {
-    pub fn log(&self, node: &str, check: bool) {
+    fn log(&self, node: &str, check: bool) {
         tracing::info!(
             node,
             added = self.added,
@@ -188,7 +204,7 @@ mod tests {
         assert_eq!(cli.targets.nodes, ["node-a", "node-b"]);
     }
 
-    fn targets(file: &test_support::Written, nodes: &[&str]) -> Targets {
+    fn taking(file: &test_support::Written, nodes: &[&str]) -> Targets {
         Targets {
             inputs: vec![file.path()],
             nodes: nodes.iter().map(|n| (*n).to_owned()).collect(),
@@ -206,11 +222,11 @@ mod tests {
             ..Default::default()
         };
         let file = test_support::written(&network.text(Platform::OpenWRT));
-        let read = targets(&file, &[]).read_nodes(Platform::OpenWRT).unwrap();
+        let read = taking(&file, &[]).read_nodes(Platform::OpenWRT).unwrap();
         let names: Vec<&str> = read.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["node-b"]);
         assert_eq!(read[0].1.awg.interfaces[0].name, "mesh-node-a");
-        let refused = targets(&file, &["node-a"])
+        let refused = taking(&file, &["node-a"])
             .read_nodes(Platform::OpenWRT)
             .unwrap_err();
         assert!(
@@ -220,25 +236,49 @@ mod tests {
     }
 
     #[test]
-    fn the_diff_is_shown_with_diff_alone_and_a_failure_exits_with_one() {
-        let node = |name: &str| Converged {
-            node: name.to_owned(),
-            diff_lines: vec![format!("+ {name}")],
+    fn the_command_apply_takes_the_flags() {
+        let cli = command(clap::Command::new("tool"));
+        cli.clone().debug_assert();
+        let matches = cli.get_matches_from([
+            "tool", "apply", "--in", "a.yaml", "--node", "node-b", "--diff",
+        ]);
+        let targets = targets(&matches);
+        assert_eq!(targets.nodes, ["node-b"]);
+        assert!(targets.diff && !targets.check);
+    }
+
+    #[test]
+    fn a_nodes_diff_is_shown_under_its_name() {
+        let converged = Converged {
+            diff_lines: vec!["+ one".into(), "- two".into()],
             counts: Counts::default(),
         };
-        let mut report = Report {
-            check: false,
-            diff: true,
-            nodes: vec![node("node-a"), node("node-b")],
+        assert_eq!(shown("node-b", &converged), ["node-b:", "+ one", "- two"]);
+    }
+
+    #[test]
+    fn each_node_is_done_as_it_converges_and_the_first_failure_stops_the_run_naming_its_node_and_cause()
+     {
+        let network = test_support::TwoNodes {
+            nodes: "  node-c: {platform: openwrt, node_id: 0.0.0.3, underlay: {wan: {}}}",
+            ..Default::default()
         };
-        assert_eq!(report.shown().collect::<Vec<_>>(), ["+ node-a", "+ node-b"]);
-        report.diff = false;
-        assert_eq!(report.shown().count(), 0);
-        assert_eq!(finish("tool", Ok::<_, String>(report)), ExitCode::SUCCESS);
-        assert_eq!(
-            finish::<String>("tool", Err("refused".into())),
-            ExitCode::FAILURE
-        );
+        let file = test_support::written(&network.text(Platform::OpenWRT));
+        let mut done = Vec::new();
+        let failed = apply(
+            &taking(&file, &[]),
+            Platform::OpenWRT,
+            |_, node, _| match node {
+                "node-b" => Ok(Converged::default()),
+                _ => Err(ssh::SshError::Spawn(std::io::ErrorKind::NotFound.into()).into()),
+            },
+            |node, _| done.push(node.to_owned()),
+        )
+        .unwrap_err();
+        assert_eq!(done, ["node-b"]);
+        let text = failure_text(&failed);
+        let cause = std::io::Error::from(std::io::ErrorKind::NotFound).to_string();
+        assert!(text.contains("node-c") && text.contains(&cause), "{text}");
     }
 
     #[test]
