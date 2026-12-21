@@ -238,9 +238,10 @@ one. `AwgConfig::secrets` gives the values an `awg` config holds. The feature `t
 `slipmesh-<platform> <command> --in <file>... [--node <node>]... [--user <user>] [--check]
 [--diff]`. Without `--node` the command takes every node of its platform (`Mesh::nodes_on`), and
 `Targets::read_nodes` gives the configs of each. `ssh::Ssh` reaches a node as `ssh -o
-BatchMode=yes [-l <user>] -- <node> <command>`: `~/.ssh/config` gives the host name, port, key and
-user, `--user` the user over it; `run` passes its input on standard input and gives back standard
-output, or the exit status and standard error. `--check` writes nothing;
+BatchMode=yes [-l <user>] -- <node> [<command>]`: `~/.ssh/config` gives the host name, port, key
+and user, `--user` the user over it; `run` passes its input on standard input, which the node runs
+itself when there is no command, and gives back standard output, or the exit status and both
+outputs. `--check` writes nothing;
 `--diff` prints what changes, and with `--check` what would. `print_diff` colours a diff's lines
 by their first character, `Counts::log` logs what a command changed on a node.
 
