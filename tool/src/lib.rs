@@ -1,6 +1,8 @@
 //! What every platform tool shares: `slipmesh-<platform> <command> --in <file>... [--node
 //! <node>]... [--check] [--diff]`, and how it prints what changes.
 
+pub mod ssh;
+
 use sliplib_config::v2::{File, Platform};
 use sliplib_mesh::Mesh;
 use sliplib_mesh::network::NodeError;

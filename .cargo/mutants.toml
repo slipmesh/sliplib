@@ -33,6 +33,8 @@ exclude_re = [
     "replace fixture_key -> ",
     # What a tool prints and logs: each tool's own tests run its binary and read them.
     "tool/src/lib.rs:.*replace (Counts::log|print_diff) with \\(\\)",
+    # Runs ssh, which reaches a device: only a live one tells a call from none.
+    "tool/src/ssh.rs:.*Ssh::run",
     # A cut wholly below a network leaves it whole: starting the run of cuts earlier costs time
     # alone.
     "replace < with == in subtract",
