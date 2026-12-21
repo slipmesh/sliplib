@@ -242,8 +242,17 @@ BatchMode=yes [-l <user>] -- <node> [<command>]`: `~/.ssh/config` gives the host
 and user, `--user` the user over it; `run` passes its input on standard input, which the node runs
 itself when there is no command, and gives back standard output, or the exit status and both
 outputs. `--check` writes nothing;
-`--diff` prints what changes, and with `--check` what would. `print_diff` colours a diff's lines
-by their first character, `Counts::log` logs what a command changed on a node.
+`--diff` prints what changes, and with `--check` what would.
+
+`main(tool, run)` is a tool's whole `main`: it sets up logging, parses the command line, calls
+`run`, prints the diff lines of the `Report` it returns when `--diff` is set, logs the `Counts` of
+each node, or logs the error as its whole chain, and gives the exit code. `print_diff` colours a
+diff's lines by their first character, for a tool that keeps a `main` of its own.
+`plan::diff(current, desired, key, unchanged)` plans one table: held rows matched by `key` are
+updated where `unchanged` says so, the others removed, and what is missing added in the order of
+`desired`. The feature `test-support` adds `test_support::TwoNodes`, the text of a network of
+`node-a` on `talos` and `node-b` on the tool's platform, and `written`, a file of it in a
+directory of its own.
 
 ## Development
 

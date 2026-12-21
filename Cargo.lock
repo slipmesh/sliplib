@@ -2274,6 +2274,9 @@ dependencies = [
  "clap",
  "sliplib-config",
  "sliplib-mesh",
+ "sliplib-runtime",
+ "sliplib-secrets",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]

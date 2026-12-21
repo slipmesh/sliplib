@@ -1,13 +1,17 @@
 //! What every platform tool shares: `slipmesh-<platform> <command> --in <file>... [--node
 //! <node>]... [--check] [--diff]`, and how it prints what changes.
 
+pub mod plan;
 pub mod ssh;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 use sliplib_config::v2::{File, Platform};
 use sliplib_mesh::Mesh;
 use sliplib_mesh::network::NodeError;
 use sliplib_mesh::render::{NodeConfigs, node_configs};
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 /// The flags of a command that configures nodes.
 #[derive(clap::Args, Debug, Clone, PartialEq, Eq)]
@@ -57,6 +61,66 @@ impl Targets {
                 Ok((node, configs))
             })
             .collect()
+    }
+}
+
+/// What a command did on each node it took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub check: bool,
+    pub diff: bool,
+    pub nodes: Vec<Converged>,
+}
+
+/// One node: the lines of its diff and what changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Converged {
+    pub node: String,
+    pub diff_lines: Vec<String>,
+    pub counts: Counts,
+}
+
+impl Report {
+    pub fn of(targets: &Targets, nodes: Vec<Converged>) -> Self {
+        Self {
+            check: targets.check,
+            diff: targets.diff,
+            nodes,
+        }
+    }
+
+    /// The lines `--diff` prints, none without it.
+    fn shown(&self) -> impl Iterator<Item = &str> {
+        self.nodes
+            .iter()
+            .filter(|_| self.diff)
+            .flat_map(|node| node.diff_lines.iter().map(String::as_str))
+    }
+}
+
+/// The `main` of a tool: logging set up, its command line parsed and `run` on it, then the
+/// report or the error, which is logged as its whole chain. `tool` names the tool in that line.
+pub fn main<C: clap::Parser, E: std::fmt::Display>(
+    tool: &str,
+    run: impl FnOnce(&C) -> Result<Report, E>,
+) -> ExitCode {
+    sliplib_runtime::init_tracing();
+    finish(tool, run(&C::parse()))
+}
+
+fn finish<E: std::fmt::Display>(tool: &str, result: Result<Report, E>) -> ExitCode {
+    match result {
+        Ok(report) => {
+            print_diff(report.shown());
+            for node in &report.nodes {
+                node.counts.log(&node.node, report.check);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            tracing::error!(error = format!("{e:#}"), "{tool} failed");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -124,10 +188,9 @@ mod tests {
         assert_eq!(cli.targets.nodes, ["node-a", "node-b"]);
     }
 
-    fn example(nodes: &[&str]) -> Targets {
-        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/example");
+    fn targets(file: &test_support::Written, nodes: &[&str]) -> Targets {
         Targets {
-            inputs: vec![docs.join("mesh.yaml"), docs.join("secrets.yaml")],
+            inputs: vec![file.path()],
             nodes: nodes.iter().map(|n| (*n).to_owned()).collect(),
             check: false,
             diff: false,
@@ -136,15 +199,46 @@ mod tests {
     }
 
     #[test]
-    fn the_nodes_read_are_those_the_command_takes_and_one_of_another_platform_is_refused() {
-        let read = example(&[]).read_nodes(Platform::RouterOS).unwrap();
+    fn the_nodes_read_are_those_the_command_takes_and_one_of_another_platform_is_refused_naming_it()
+    {
+        let network = test_support::TwoNodes {
+            link: "wireguard: {port: 51820}",
+            ..Default::default()
+        };
+        let file = test_support::written(&network.text(Platform::OpenWRT));
+        let read = targets(&file, &[]).read_nodes(Platform::OpenWRT).unwrap();
         let names: Vec<&str> = read.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["router1"]);
-        assert!(!read[0].1.awg.interfaces.is_empty());
-        assert!(matches!(
-            example(&["node-a"]).read_nodes(Platform::RouterOS),
-            Err(ReadError::Node(NodeError::OtherPlatform { .. }))
-        ));
+        assert_eq!(names, ["node-b"]);
+        assert_eq!(read[0].1.awg.interfaces[0].name, "mesh-node-a");
+        let refused = targets(&file, &["node-a"])
+            .read_nodes(Platform::OpenWRT)
+            .unwrap_err();
+        assert!(
+            matches!(&refused, ReadError::Node(NodeError::OtherPlatform { node, .. }) if node == "node-a"),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn the_diff_is_shown_with_diff_alone_and_a_failure_exits_with_one() {
+        let node = |name: &str| Converged {
+            node: name.to_owned(),
+            diff_lines: vec![format!("+ {name}")],
+            counts: Counts::default(),
+        };
+        let mut report = Report {
+            check: false,
+            diff: true,
+            nodes: vec![node("node-a"), node("node-b")],
+        };
+        assert_eq!(report.shown().collect::<Vec<_>>(), ["+ node-a", "+ node-b"]);
+        report.diff = false;
+        assert_eq!(report.shown().count(), 0);
+        assert_eq!(finish("tool", Ok::<_, String>(report)), ExitCode::SUCCESS);
+        assert_eq!(
+            finish::<String>("tool", Err("refused".into())),
+            ExitCode::FAILURE
+        );
     }
 
     #[test]
