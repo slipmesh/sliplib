@@ -240,11 +240,12 @@ its platform (`Mesh::nodes_on`), a node named twice once, and `Targets::read_nod
 configs of each. `--check` writes nothing; `--diff` prints what changes, and with `--check` what
 would.
 
-`ssh::Ssh` reaches a node as `ssh -o BatchMode=yes [-l <user>] -- <node> [<command>]`:
-`~/.ssh/config` gives the host name, port, key and user, `--user` the user over it. `run` passes
-its input on standard input, which the node runs itself when there is no command, and gives back
-standard output. A failure carries the exit status and both outputs, but for status 255 or a
-signal, which end ssh itself: its standard output may then be data the node sent before it stopped.
+`Targets::ssh(node)` gives the `ssh::Ssh` that reaches a node as `ssh -o BatchMode=yes [-l
+<user>] -- <node> [<command>]`: `~/.ssh/config` gives the host name, port, key and user, `--user`
+the user over it. `run` passes its input on standard input, which the node runs itself when there
+is no command, and gives back standard output. A failure carries the exit status and both
+outputs, but for status 255 or a signal, which end ssh itself: its standard output may then be
+data the node sent before it stopped.
 
 `main(cli, platform, converge)` is a tool's whole `main`: it sets up logging, adds the command
 `apply` with these flags to `cli` (the tool's `clap::command!()`) and parses it, reads the nodes

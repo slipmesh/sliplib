@@ -77,7 +77,7 @@ impl Ssh {
     }
 
     /// A prompt would hang a run nobody watches: `BatchMode` makes it a failure.
-    fn args<'a>(&'a self, command: Option<&'a str>) -> Vec<&'a str> {
+    pub(crate) fn args<'a>(&'a self, command: Option<&'a str>) -> Vec<&'a str> {
         let mut args = vec!["-o", "BatchMode=yes"];
         if let Some(user) = &self.user {
             args.extend(["-l", user]);
