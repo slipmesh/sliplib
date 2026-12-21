@@ -61,11 +61,11 @@ impl Ssh {
             return Err(SshError::Failed {
                 node: self.node.clone(),
                 status: output.status,
-                // 255 is ssh's own failure, whose stdout may be data sent before the connection
-                // dropped; any other status is the remote's, and its stdout says why.
+                // 255 or a signal ends ssh itself, whose stdout may be data sent before it
+                // stopped; any other status is the remote's, and its stdout says why.
                 stdout: match output.status.code() {
-                    Some(SSH_FAILED) => String::new(),
-                    _ => text(&output.stdout),
+                    Some(code) if code != SSH_FAILED => text(&output.stdout),
+                    _ => String::new(),
                 },
                 stderr: text(&output.stderr),
             });
@@ -151,9 +151,15 @@ mod tests {
         for part in ["router1", "failure: refused", "warning"] {
             assert!(refused.contains(part), "{refused}");
         }
-        let dropped = ssh.outcome(exited(255), Ok(())).unwrap_err().to_string();
-        assert!(dropped.contains("warning"), "{dropped}");
-        assert!(!dropped.contains("failure: refused"), "{dropped}");
+        let killed = Output {
+            status: ExitStatus::from_raw(9),
+            ..exited(0)
+        };
+        for output in [exited(255), killed] {
+            let dropped = ssh.outcome(output, Ok(())).unwrap_err().to_string();
+            assert!(dropped.contains("warning"), "{dropped}");
+            assert!(!dropped.contains("failure: refused"), "{dropped}");
+        }
     }
 
     #[test]
