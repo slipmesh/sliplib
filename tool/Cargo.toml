@@ -1,0 +1,30 @@
+[package]
+name = "sliplib-tool"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The command line and the output every slipmesh platform tool shares"
+
+[features]
+# What the tests of a platform tool share.
+test-support = ["dep:sliplib-secrets", "dep:tempfile", "sliplib-secrets/test-support"]
+
+[dependencies]
+anyhow.workspace = true
+anstream.workspace = true
+anstyle.workspace = true
+clap.workspace = true
+sliplib-config.workspace = true
+sliplib-mesh.workspace = true
+sliplib-runtime = { workspace = true, default-features = false }
+sliplib-secrets = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+sliplib-secrets = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true

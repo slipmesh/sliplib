@@ -14,6 +14,19 @@ pub struct AwgConfig {
     pub interfaces: Vec<InterfaceEntry>,
 }
 
+impl AwgConfig {
+    /// Every secret value the config holds, for keeping them out of output.
+    pub fn secrets(&self) -> Vec<&str> {
+        self.interfaces
+            .iter()
+            .flat_map(|entry| {
+                let header = entry.obfuscation.header_protection_key.as_ref();
+                std::iter::once(entry.private_key.expose()).chain(header.map(|key| key.expose()))
+            })
+            .collect()
+    }
+}
+
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
 pub struct InterfaceEntry {
     /// At most 15 bytes: `IFNAMSIZ` is 16 with the NUL.
@@ -82,6 +95,22 @@ mod tests {
             fwmark: None,
             peers: vec![],
         }
+    }
+
+    #[test]
+    fn the_secrets_are_every_interfaces_private_key_and_header_protection_key() {
+        let mut protected = iface("mesh-b");
+        protected.private_key = "BBBB".into();
+        protected.obfuscation.header_protection_key = Some("CCCC".into());
+        let config = awg(vec![iface("mesh-a"), protected]);
+        assert_eq!(
+            config.secrets(),
+            [
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                "BBBB",
+                "CCCC"
+            ]
+        );
     }
 
     #[test]

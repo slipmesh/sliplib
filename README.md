@@ -10,10 +10,11 @@ the command-line tool for `slipmesh.yaml` itself.
 | [`sliplib-fs`](fs) | Files written whole, and only when their text changes |
 | [`sliplib-yaml`](yaml) | Multi-document YAML files read into values, edited and turned back into text |
 | [`sliplib-runtime`](runtime) | Logging and shutdown set up the same way for every daemon and tool, and a daemon's Prometheus endpoint |
-| [`sliplib-secrets`](secrets) | Secrets `Debug` never prints, and WireGuard keys: decoding, generation, the public key |
+| [`sliplib-secrets`](secrets) | Secrets `Debug` never prints, secrets masked by value in output, and WireGuard keys: decoding, generation, the public key |
 | [`sliplib-config`](config) | `slipmesh.yaml`, its schema and its loader, and what every platform's daemons share of their configs, with its checks |
 | [`sliplib-mesh`](mesh) | A node's `awg` and `router` configs, computed from `slipmesh.yaml` |
 | [`sliplib-kube`](kube) | The start every agent in a Kubernetes cluster shares, and a watch of one object |
+| [`sliplib-tool`](tool) | The command line and the diff output every platform tool shares |
 | [`sliplib-awg`](awg) | AmneziaWG interfaces converged through the kernel module, and the routes of their tracked peers kept by handshake |
 
 The crates and the tool are one workspace with one version and one tag.
@@ -224,6 +225,38 @@ needs a prefix and a number of its own.
 `Secret` and `wireguard::PrivateKey` print `<redacted>` in `Debug`. `PrivateKey::generate`,
 `public_key` and `decode_key` work on WireGuard's base64 keys; `==` compares keys as X25519 uses
 them, so RouterOS's clamped form of a key equals the key.
+
+`mask::Masker` takes every secret value a tool knows and replaces each occurrence in a text,
+whatever field holds it: `mask` by `<redacted>`, `mask_pair` the two sides of a diff by
+`<redacted>` where a value stands on both and by `<redacted, old>` or `<redacted, new>` where on
+one. `AwgConfig::secrets` gives the values an `awg` config holds. The feature `test-support` adds
+`wireguard::fixture_key`, a key made of a label, for the tests of a crate that depends on this one.
+
+### `sliplib-tool`
+
+`Targets` gives every tool one command line: `slipmesh-<platform> apply --in <file>... [--node
+<node>]... [--user <user>] [--check] [--diff]`. Without `--node` the command takes every node of
+its platform (`Mesh::nodes_on`), a node named twice once, and `Targets::read_nodes` gives the
+configs of each. `--check` writes nothing; `--diff` prints what changes, and with `--check` what
+would.
+
+`ssh::Ssh` reaches a node as `ssh -o BatchMode=yes [-l <user>] -- <node> [<command>]`:
+`~/.ssh/config` gives the host name, port, key and user, `--user` the user over it. `run` passes
+its input on standard input, which the node runs itself when there is no command, and gives back
+standard output. A failure carries the exit status and both outputs, but for status 255 or a
+signal, which end ssh itself: its standard output may then be data the node sent before it stopped.
+
+`main(cli, platform, converge)` is a tool's whole `main`: it sets up logging, adds the command
+`apply` with these flags to `cli` (the tool's `clap::command!()`) and parses it, reads the nodes
+the command takes and calls `converge` on each in turn. As soon as a node is done its diff is
+printed under a `<node>:` line when `--diff` is set and what changed is logged; the first error
+stops the run, is logged with every cause and gives the exit code 1. `print_diff` colours a diff's
+lines by their first character, for a tool that keeps a `main` of its own.
+`plan::diff(current, desired, key, unchanged)` plans one table: held rows matched by `key` are
+updated unless `unchanged` says so, the others removed, and what is missing added in the order of
+`desired`; a key desired twice takes its last value. The feature `test-support` adds
+`test_support::TwoNodes`, the text of a network of `node-a` on `talos` and `node-b` on the tool's
+platform, and `written`, a file of it in a directory of its own.
 
 ## Development
 

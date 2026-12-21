@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["awg", "config", "fs", "kube", "mesh", "net", "runtime", "secrets", "slipmesh", "yaml"]
+members = ["awg", "config", "fs", "kube", "mesh", "net", "runtime", "secrets", "slipmesh", "tool", "yaml"]
 
 # One version and one tag for every crate: the shared release flow releases one version per
 # repository.
@@ -14,6 +14,9 @@ repository = "https://github.com/slipmesh/sliplib"
 publish = false
 
 [workspace.dependencies]
+anstream = "1.0.1"
+anstyle = "1.0.15"
+aho-corasick = "1.1.5"
 anyhow = "1.0.105"
 atomic-write-file = "0.3.1"
 base64 = "0.23.1"
@@ -69,6 +72,7 @@ sliplib-mesh = { path = "mesh" }
 sliplib-net = { path = "net" }
 sliplib-runtime = { path = "runtime" }
 sliplib-secrets = { path = "secrets" }
+sliplib-tool = { path = "tool" }
 sliplib-yaml = { path = "yaml" }
 # `static_secrets` for a key that outlives one handshake, `getrandom` to generate one.
 x25519-dalek = { version = "3.0.0", features = ["static_secrets", "getrandom"] }

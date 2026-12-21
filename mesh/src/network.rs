@@ -130,6 +130,28 @@ impl<'a> Mesh<'a> {
         Ok(node)
     }
 
+    /// The nodes named, each of `platform`, once each in the order first named; with none named,
+    /// every node of `platform` in the order of the files.
+    pub fn nodes_on(&self, names: &[String], platform: Platform) -> Result<Vec<String>, NodeError> {
+        if names.is_empty() {
+            return Ok(self
+                .network
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.platform == platform)
+                .map(|(name, _)| name.to_string())
+                .collect());
+        }
+        let mut taken: Vec<String> = Vec::new();
+        for name in names {
+            self.node_on(name, platform)?;
+            if !taken.contains(name) {
+                taken.push(name.clone());
+            }
+        }
+        Ok(taken)
+    }
+
     /// Whether the node is on a link.
     pub fn needs_a_key(&self, node: &str) -> bool {
         self.network
@@ -274,5 +296,29 @@ mod tests {
             mesh.node_on("node-x", Platform::Talos).unwrap_err(),
             NodeError::Unknown(UnknownNode("node-x".to_owned()))
         );
+    }
+
+    #[test]
+    fn the_nodes_named_are_taken_each_of_the_platform_and_none_named_takes_all_of_it() {
+        let mesh = example("{}");
+        let named = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            mesh.nodes_on(&[], Platform::Talos).unwrap(),
+            ["node-a", "node-b", "node-c"]
+        );
+        assert_eq!(
+            mesh.nodes_on(&named(&["node-c", "node-a"]), Platform::Talos)
+                .unwrap(),
+            ["node-c", "node-a"]
+        );
+        assert_eq!(
+            mesh.nodes_on(&named(&["node-b", "node-a", "node-b"]), Platform::Talos)
+                .unwrap(),
+            ["node-b", "node-a"]
+        );
+        assert!(matches!(
+            mesh.nodes_on(&named(&["node-a", "router1"]), Platform::Talos),
+            Err(NodeError::OtherPlatform { node, .. }) if node == "router1"
+        ));
     }
 }

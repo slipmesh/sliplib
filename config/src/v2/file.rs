@@ -177,6 +177,14 @@ pub enum Error {
     )]
     NotTaken { place: Place, platform: Platform },
     #[error(
+        "{place} is written for `{platform}`, which has no settings, and holds `{key}` - take it out"
+    )]
+    NoSettings {
+        place: Place,
+        platform: Platform,
+        key: String,
+    },
+    #[error(
         "{place} is written for `{platform}` and reaches the node {node:?}, a `{other}` node - take the node out with `exclude`, or aim the document at nodes of `{platform}` alone"
     )]
     OtherPlatform {
@@ -879,6 +887,18 @@ impl File {
                         });
                     }
                     let body = document.body;
+                    if let (Platform::RouterOS | Platform::OpenWRT, Value::Mapping(settings)) =
+                        (platform, &body.value)
+                        && let Some((key, _)) = settings.iter().next()
+                    {
+                        return Err(Error::NoSettings {
+                            place,
+                            platform,
+                            key: key
+                                .as_str()
+                                .map_or_else(|| format!("{key:?}"), str::to_owned),
+                        });
+                    }
                     platforms.push((platform, PlatformDocument { place, body }));
                 }
                 Block::Template(aimed) => aimed_documents.push((
@@ -2266,7 +2286,6 @@ mod tests {
             network("{}"),
             "slipmesh: {kind: template, platform: talos}\ndaemon: none\ncolour: red\n".to_owned(),
             "slipmesh: {kind: platform, platform: talos}\nlisten: true\n".to_owned(),
-            "slipmesh: {kind: platform, platform: routeros}\nmetrics: {}\n".to_owned(),
         ];
         let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
         let file = file(&documents).unwrap();
@@ -2277,9 +2296,6 @@ mod tests {
         let talos = file.platform(Platform::Talos).unwrap();
         assert_eq!(talos.read::<Value>().unwrap(), yaml("{listen: true}"));
         assert_eq!(*talos.place(), place(PLATFORM, &documents, 2));
-        let routeros = file.platform(Platform::RouterOS).unwrap();
-        assert_eq!(routeros.read::<Value>().unwrap(), yaml("{metrics: {}}"));
-        assert_eq!(*routeros.place(), place(PLATFORM, &documents, 3));
     }
 
     #[derive(serde::Deserialize, Debug)]
@@ -2333,6 +2349,38 @@ mod tests {
             file.patches()[0].aim().to_string(),
             place(PATCH, &documents, 1).to_string()
         );
+    }
+
+    #[test]
+    fn a_platform_document_of_a_platform_without_settings_is_refused_if_it_holds_one() {
+        for (platform, text, held) in [
+            (
+                Platform::RouterOS,
+                "slipmesh: {kind: platform, platform: routeros}\nmetrics: {}\n",
+                "metrics",
+            ),
+            (
+                Platform::OpenWRT,
+                "slipmesh: {kind: platform, platform: openwrt}\nfirewall: {}\n",
+                "firewall",
+            ),
+        ] {
+            let documents = [network("{}").as_str(), text].map(str::to_owned);
+            let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
+            let at = place(PLATFORM, &documents, 1);
+            let refusal = refusal(&documents);
+            assert!(
+                matches!(&refusal, Error::NoSettings { place, platform: refused, key }
+                    if *place == at && *refused == platform && key == held),
+                "{refusal:?}"
+            );
+        }
+        let documents = [
+            network("{}"),
+            "slipmesh: {kind: platform, platform: openwrt}\n".to_owned(),
+        ];
+        let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
+        assert!(file(&documents).is_ok());
     }
 
     #[test]

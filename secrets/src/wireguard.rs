@@ -40,6 +40,17 @@ pub fn encode_key(bytes: &[u8; 32]) -> String {
     STANDARD.encode(bytes)
 }
 
+/// A key made of `label` repeated to 32 bytes: distinct per label, the same on every run, and
+/// plain text once decoded, so it is not mistaken for a real one.
+#[cfg(feature = "test-support")]
+pub fn fixture_key(label: &str) -> String {
+    let mut bytes = [0u8; 32];
+    for (b, l) in bytes.iter_mut().zip(label.bytes().cycle()) {
+        *b = l;
+    }
+    encode_key(&bytes)
+}
+
 /// Kept as given, so it is written back unchanged; printed and wiped as a [`Secret`], but for the
 /// copies decoded from it.
 ///
