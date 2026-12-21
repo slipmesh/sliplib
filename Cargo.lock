@@ -2150,7 +2150,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "sliplib-awg"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "futures",
  "genetlink",
@@ -2167,7 +2167,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-config"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "indexmap",
  "k8s-openapi",
@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-fs"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "atomic-write-file",
  "tempfile",
@@ -2194,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-kube"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "futures",
  "k8s-openapi",
@@ -2210,7 +2210,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-mesh"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "anyhow",
  "rand",
@@ -2223,7 +2223,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-net"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "futures",
  "ipnet",
@@ -2235,7 +2235,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-runtime"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2255,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-secrets"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-tool"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -2284,7 +2284,7 @@ dependencies = [
 
 [[package]]
 name = "sliplib-yaml"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2296,7 +2296,7 @@ dependencies = [
 
 [[package]]
 name = "slipmesh"
-version = "0.41.0"
+version = "0.42.0"
 dependencies = [
  "anyhow",
  "clap",

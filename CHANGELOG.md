@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.42.0] - 2026-12-21
+
+### Added ✨
+
+- Share what the platform tools need: one command line, masking by value, endpoint split (#185)
+
+### Build system 🛠️
+
+- Update pin-project-lite to 0.2.19 (#183)
+- Update rust crate tokio to v1.55.0 (main) (#184)
+
 ## [0.41.0] - 2026-12-19
 
 ### Breaking changes 💥
