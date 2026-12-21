@@ -243,8 +243,8 @@ would.
 `ssh::Ssh` reaches a node as `ssh -o BatchMode=yes [-l <user>] -- <node> [<command>]`:
 `~/.ssh/config` gives the host name, port, key and user, `--user` the user over it. `run` passes
 its input on standard input, which the node runs itself when there is no command, and gives back
-standard output. A failure carries the exit status and standard error, and standard output too
-when there is no command: a command's output is its data, which may hold a key.
+standard output. A failure carries the exit status and both outputs, but for status 255, ssh's
+own failure, whose standard output may be data the node sent before the connection dropped.
 
 `main(cli, platform, converge)` is a tool's whole `main`: it sets up logging, adds the command
 `apply` with these flags to `cli` (the tool's `clap::command!()`) and parses it, reads the nodes

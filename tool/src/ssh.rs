@@ -22,6 +22,8 @@ pub enum SshError {
     NotUtf8 { node: String },
 }
 
+const SSH_FAILED: i32 = 255;
+
 pub struct Ssh {
     node: String,
     user: Option<String>,
@@ -50,22 +52,21 @@ impl Ssh {
             None => Ok(()),
         };
         let output = child.wait_with_output().map_err(SshError::Spawn)?;
-        self.outcome(command, output, written)
+        self.outcome(output, written)
     }
 
-    fn outcome(
-        &self,
-        command: Option<&str>,
-        output: Output,
-        written: std::io::Result<()>,
-    ) -> Result<String, SshError> {
+    fn outcome(&self, output: Output, written: std::io::Result<()>) -> Result<String, SshError> {
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
         if !output.status.success() {
             return Err(SshError::Failed {
                 node: self.node.clone(),
                 status: output.status,
-                // A command's output is its data, which may hold a key; a console's is its answer.
-                stdout: command.map_or_else(|| text(&output.stdout), |_| String::new()),
+                // 255 is ssh's own failure, whose stdout may be data sent before the connection
+                // dropped; any other status is the remote's, and its stdout says why.
+                stdout: match output.status.code() {
+                    Some(SSH_FAILED) => String::new(),
+                    _ => text(&output.stdout),
+                },
                 stderr: text(&output.stderr),
             });
         }
@@ -144,21 +145,15 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_without_a_command_carries_both_outputs_and_with_one_its_errors_alone() {
+    fn a_failure_of_the_remote_command_carries_both_outputs_and_one_of_ssh_its_errors_alone() {
         let ssh = Ssh::new("router1", None);
-        let console = ssh
-            .outcome(None, exited(1), Ok(()))
-            .unwrap_err()
-            .to_string();
+        let refused = ssh.outcome(exited(1), Ok(())).unwrap_err().to_string();
         for part in ["router1", "failure: refused", "warning"] {
-            assert!(console.contains(part), "{console}");
+            assert!(refused.contains(part), "{refused}");
         }
-        let command = ssh
-            .outcome(Some("uci show"), exited(1), Ok(()))
-            .unwrap_err()
-            .to_string();
-        assert!(command.contains("warning"), "{command}");
-        assert!(!command.contains("failure: refused"), "{command}");
+        let dropped = ssh.outcome(exited(255), Ok(())).unwrap_err().to_string();
+        assert!(dropped.contains("warning"), "{dropped}");
+        assert!(!dropped.contains("failure: refused"), "{dropped}");
     }
 
     #[test]
@@ -166,11 +161,11 @@ mod tests {
         let ssh = Ssh::new("router1", None);
         let broken = std::io::Error::from(std::io::ErrorKind::BrokenPipe);
         assert!(matches!(
-            ssh.outcome(Some("uci batch"), exited(0), Err(broken)),
+            ssh.outcome(exited(0), Err(broken)),
             Err(SshError::Write(_))
         ));
         assert_eq!(
-            ssh.outcome(Some("uci show"), exited(0), Ok(())).unwrap(),
+            ssh.outcome(exited(0), Ok(())).unwrap(),
             "failure: refused\n"
         );
     }
