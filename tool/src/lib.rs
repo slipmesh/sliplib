@@ -1,6 +1,10 @@
 //! What every platform tool shares: `slipmesh-<platform> <command> --in <file>... [--node
 //! <node>]... [--check] [--diff]`, and how it prints what changes.
 
+use sliplib_config::v2::{File, Platform};
+use sliplib_mesh::Mesh;
+use sliplib_mesh::network::NodeError;
+use sliplib_mesh::render::{NodeConfigs, node_configs};
 use std::path::PathBuf;
 
 /// The flags of a command that configures nodes.
@@ -20,6 +24,38 @@ pub struct Targets {
     /// Print what changes, secrets hidden; with --check, what would.
     #[arg(long)]
     pub diff: bool,
+    /// The user to log in as, over the one `~/.ssh/config` gives the node; the host name, port
+    /// and key still come from there.
+    #[arg(long)]
+    pub user: Option<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ReadError {
+    #[error(transparent)]
+    Files(#[from] sliplib_config::v2::Error),
+    #[error(transparent)]
+    Mesh(#[from] sliplib_mesh::network::Error),
+    #[error(transparent)]
+    Node(#[from] NodeError),
+    #[error(transparent)]
+    Render(#[from] sliplib_mesh::render::Error),
+}
+
+impl Targets {
+    /// The configs of each node the command takes, a node of `platform`, in the order
+    /// [`Mesh::nodes_on`] gives.
+    pub fn read_nodes(&self, platform: Platform) -> Result<Vec<(String, NodeConfigs)>, ReadError> {
+        let files = File::open(&self.inputs)?;
+        let mesh = Mesh::of(&files)?;
+        mesh.nodes_on(&self.nodes, platform)?
+            .into_iter()
+            .map(|node| {
+                let configs = node_configs(&mesh, &node)?;
+                Ok((node, configs))
+            })
+            .collect()
+    }
 }
 
 /// What a command changed on one node, or with `--check` would.
@@ -84,6 +120,29 @@ mod tests {
             "tool", "--in", "a.yaml", "--node", "node-a", "--node", "node-b",
         ]);
         assert_eq!(cli.targets.nodes, ["node-a", "node-b"]);
+    }
+
+    fn example(nodes: &[&str]) -> Targets {
+        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/example");
+        Targets {
+            inputs: vec![docs.join("mesh.yaml"), docs.join("secrets.yaml")],
+            nodes: nodes.iter().map(|n| (*n).to_owned()).collect(),
+            check: false,
+            diff: false,
+            user: None,
+        }
+    }
+
+    #[test]
+    fn the_nodes_read_are_those_the_command_takes_and_one_of_another_platform_is_refused() {
+        let read = example(&[]).read_nodes(Platform::RouterOS).unwrap();
+        let names: Vec<&str> = read.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["router1"]);
+        assert!(!read[0].1.awg.interfaces.is_empty());
+        assert!(matches!(
+            example(&["node-a"]).read_nodes(Platform::RouterOS),
+            Err(ReadError::Node(NodeError::OtherPlatform { .. }))
+        ));
     }
 
     #[test]

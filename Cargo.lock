@@ -2272,6 +2272,9 @@ dependencies = [
  "anstream",
  "anstyle",
  "clap",
+ "sliplib-config",
+ "sliplib-mesh",
+ "thiserror 2.0.21",
  "tracing",
 ]
 

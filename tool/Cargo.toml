@@ -12,4 +12,7 @@ description = "The command line and the output every slipmesh platform tool shar
 anstream.workspace = true
 anstyle.workspace = true
 clap.workspace = true
+sliplib-config.workspace = true
+sliplib-mesh.workspace = true
+thiserror.workspace = true
 tracing.workspace = true

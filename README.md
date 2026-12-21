@@ -235,8 +235,10 @@ one. `AwgConfig::secrets` gives the values an `awg` config holds. The feature `t
 ### `sliplib-tool`
 
 `Targets`, flattened into a command of a platform tool's own, gives every tool one command line:
-`slipmesh-<platform> <command> --in <file>... [--node <node>]... [--check] [--diff]`. Without
-`--node` the command takes every node of its platform (`Mesh::nodes_on`); `--check` writes nothing;
+`slipmesh-<platform> <command> --in <file>... [--node <node>]... [--user <user>] [--check]
+[--diff]`. Without `--node` the command takes every node of its platform (`Mesh::nodes_on`), and
+`Targets::read_nodes` gives the configs of each. A tool that reaches a node does so as `ssh
+<node>`, `--user` passed as `-l` over the user `~/.ssh/config` gives. `--check` writes nothing;
 `--diff` prints what changes, and with `--check` what would. `print_diff` colours a diff's lines
 by their first character, `Counts::log` logs what a command changed on a node.
 
