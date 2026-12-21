@@ -7,7 +7,7 @@ use std::process::{Command, ExitStatus, Output, Stdio};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SshError {
-    #[error("failed to run ssh: {0}")]
+    #[error("failed to run ssh")]
     Spawn(#[source] std::io::Error),
     #[error("ssh to {node} failed ({status}): {}", [stdout, stderr].map(String::as_str).join("\n").trim())]
     Failed {
@@ -109,6 +109,21 @@ mod tests {
             Ssh::new("router1", None).args(None),
             ["-o", "BatchMode=yes", "--", "router1"]
         );
+    }
+
+    #[test]
+    fn a_failure_to_run_ssh_names_its_cause_once_in_the_chain() {
+        let cause = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let error = SshError::Spawn(cause);
+        let mut chain = vec![error.to_string()];
+        let mut source = std::error::Error::source(&error);
+        while let Some(cause) = source {
+            chain.push(cause.to_string());
+            source = cause.source();
+        }
+        let chain = chain.join(": ");
+        let cause = std::io::Error::from(std::io::ErrorKind::NotFound).to_string();
+        assert_eq!(chain.matches(&cause).count(), 1, "{chain}");
     }
 
     #[test]
