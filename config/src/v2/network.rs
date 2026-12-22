@@ -279,6 +279,10 @@ impl TryFrom<EndpointKeys> for Endpoint {
             (None, None) => return Err(EndpointError::NoFamily),
             (Some(_), Some(_)) => return Err(EndpointError::BothFamilies),
         };
+        let host = match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+            Some(bare) => bare.to_owned(),
+            None => host,
+        };
         if host
             .parse::<IpAddr>()
             .is_ok_and(|address| address.is_ipv4() != (family == Family::Ipv4))
@@ -749,6 +753,7 @@ mod tests {
         for (yaml, family, host) in [
             ("{ipv4: 192.0.2.1}", Family::Ipv4, "192.0.2.1"),
             ("{ipv6: \"2001:db8::1\"}", Family::Ipv6, "2001:db8::1"),
+            ("{ipv6: \"[2001:db8::1]\"}", Family::Ipv6, "2001:db8::1"),
             (
                 "{ipv4: node-b.example.com}",
                 Family::Ipv4,
@@ -776,6 +781,10 @@ mod tests {
             ("{ipv6: 192.0.2.1}", other_family("192.0.2.1", "ipv6")),
             (
                 "{ipv4: \"2001:db8::1\"}",
+                other_family("2001:db8::1", "ipv4"),
+            ),
+            (
+                "{ipv4: \"[2001:db8::1]\"}",
                 other_family("2001:db8::1", "ipv4"),
             ),
             (
