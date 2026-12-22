@@ -87,19 +87,30 @@ pub struct Planned<W> {
 
 /// A platform's own part of a run.
 pub trait Tool {
+    /// What `prepare` gives every `plan` and `write`.
+    type Prepared;
     /// What a node's plan hands to its write.
     type Write;
 
     /// Once, before any node: what refuses or warns about the files as a whole.
-    fn prepare(&self, _run: &Run<'_>) -> anyhow::Result<()> {
-        Ok(())
-    }
+    fn prepare(&self, run: &Run<'_>) -> anyhow::Result<Self::Prepared>;
 
     /// Everything a node's write needs, read and computed, writing nothing.
-    fn plan(&self, run: &Run<'_>, node: &str) -> anyhow::Result<Planned<Self::Write>>;
+    fn plan(
+        &self,
+        run: &Run<'_>,
+        prepared: &Self::Prepared,
+        node: &str,
+    ) -> anyhow::Result<Planned<Self::Write>>;
 
     /// Never with `--check`.
-    fn write(&self, run: &Run<'_>, node: &str, write: Self::Write) -> anyhow::Result<()>;
+    fn write(
+        &self,
+        run: &Run<'_>,
+        prepared: &Self::Prepared,
+        node: &str,
+        write: Self::Write,
+    ) -> anyhow::Result<()>;
 }
 
 /// `cli` with the command of `spec` and its flags.
@@ -113,13 +124,10 @@ pub fn command(cli: clap::Command, spec: &Spec) -> clap::Command {
     cli.subcommand_required(true).subcommand(command)
 }
 
-/// The command line of the command of `spec`, from the matches of [`command`]'s.
-///
-/// # Panics
-///
-/// Where `matches` come from another command than [`command`] built: a defect of the tool.
-pub fn targets(matches: &clap::ArgMatches, spec: &Spec) -> Targets {
-    let matches = matches.subcommand_matches(spec.command).unwrap_or(matches);
+/// The command line of the command of `spec`, from the matches of [`command`]'s; `None` where
+/// they are of another command of the tool.
+pub fn targets(matches: &clap::ArgMatches, spec: &Spec) -> Option<Targets> {
+    let matches = matches.subcommand_matches(spec.command)?;
     let flags = Flags::from_arg_matches(matches).unwrap_or_else(|e| e.exit());
     let user = if spec.ssh {
         Login::from_arg_matches(matches)
@@ -128,13 +136,13 @@ pub fn targets(matches: &clap::ArgMatches, spec: &Spec) -> Targets {
     } else {
         None
     };
-    Targets {
+    Some(Targets {
         inputs: flags.inputs,
         nodes: flags.nodes,
         check: flags.check,
         diff: flags.diff,
         user,
-    }
+    })
 }
 
 /// A tool's whole `main`: logging set up, `cli` with the command of `spec` parsed, then [`run`]
@@ -142,8 +150,14 @@ pub fn targets(matches: &clap::ArgMatches, spec: &Spec) -> Targets {
 pub fn main(cli: clap::Command, spec: &Spec, tool: &impl Tool) -> ExitCode {
     sliplib_runtime::init_tracing();
     let name = cli.get_name().to_owned();
-    let targets = targets(&command(cli, spec).get_matches(), spec);
-    finish(&name, run(&targets, spec.platform, tool))
+    let result = match targets(&command(cli, spec).get_matches(), spec) {
+        Some(targets) => run(&targets, spec.platform, tool),
+        None => Err(anyhow::anyhow!(
+            "the command {} was not given",
+            spec.command
+        )),
+    };
+    finish(&name, result)
 }
 
 /// The nodes the command takes, of `platform`, in two passes: every node planned, its diff printed
@@ -191,16 +205,18 @@ fn execute<T: Tool>(
         mesh: &mesh,
         nodes: &nodes,
     };
-    tool.prepare(&run)?;
+    let prepared = tool.prepare(&run)?;
     let mut plans = Vec::with_capacity(nodes.len());
     for node in &nodes {
-        let plan = tool.plan(&run, node).with_context(|| node.clone())?;
+        let plan = tool
+            .plan(&run, &prepared, node)
+            .with_context(|| node.clone())?;
         planned(node, &plan.converged);
         plans.push((node, plan));
     }
     for (node, plan) in plans {
         if !targets.check {
-            tool.write(&run, node, plan.write)
+            tool.write(&run, &prepared, node, plan.write)
                 .with_context(|| node.clone())?;
         }
         done(node, &plan.converged);
@@ -293,8 +309,12 @@ mod tests {
         ssh: false,
     };
 
-    fn parsed(spec: &Spec, args: &[&str]) -> Result<Targets, clap::Error> {
-        let cli = command(clap::Command::new("tool"), spec);
+    /// `args` to a tool of `spec` with a further command of its own, `template`.
+    fn parsed(spec: &Spec, args: &[&str]) -> Result<Option<Targets>, clap::Error> {
+        let cli = command(
+            clap::Command::new("tool").subcommand(clap::Command::new("template")),
+            spec,
+        );
         cli.clone().debug_assert();
         let matches =
             cli.try_get_matches_from(std::iter::once("tool").chain(args.iter().copied()))?;
@@ -310,6 +330,7 @@ mod tests {
                 "--user", "ops", "--check", "--diff",
             ],
         )
+        .unwrap()
         .unwrap();
         assert_eq!(
             targets.inputs,
@@ -322,10 +343,26 @@ mod tests {
 
     #[test]
     fn a_tool_without_ssh_has_its_own_command_and_no_user() {
-        let targets = parsed(&GENERATE, &["generate", "--in", "a.yaml"]).unwrap();
+        let targets = parsed(&GENERATE, &["generate", "--in", "a.yaml"])
+            .unwrap()
+            .unwrap();
         assert_eq!(targets.user, None);
         assert!(parsed(&GENERATE, &["generate", "--in", "a.yaml", "--user", "ops"]).is_err());
         assert!(parsed(&GENERATE, &["apply", "--in", "a.yaml"]).is_err());
+    }
+
+    #[test]
+    fn another_command_of_the_tool_gives_no_targets() {
+        assert_eq!(parsed(&GENERATE, &["template"]).unwrap(), None);
+    }
+
+    #[test]
+    fn a_run_succeeds_or_fails_by_its_result() {
+        assert_eq!(finish("tool", Ok(())), ExitCode::SUCCESS);
+        assert_eq!(
+            finish("tool", Err(anyhow::anyhow!("refused"))),
+            ExitCode::FAILURE
+        );
     }
 
     fn taking(file: &test_support::Written, nodes: &[&str], check: bool) -> Targets {
@@ -351,33 +388,47 @@ mod tests {
         );
     }
 
+    fn failure() -> anyhow::Error {
+        ssh::SshError::Spawn(std::io::ErrorKind::NotFound.into()).into()
+    }
+
     /// What a run asked of its tool, in order.
     #[derive(Default)]
     struct Recording {
         /// The node whose plan fails.
         failing: Option<&'static str>,
+        /// The node whose write fails.
+        unwritable: Option<&'static str>,
         /// Fails `prepare`.
         unprepared: bool,
         calls: RefCell<Vec<String>>,
     }
 
     impl Tool for Recording {
+        /// The nodes `prepare` saw.
+        type Prepared = String;
         type Write = String;
 
-        fn prepare(&self, run: &Run<'_>) -> anyhow::Result<()> {
-            self.calls
-                .borrow_mut()
-                .push(format!("prepare {}", run.nodes.join(" ")));
+        fn prepare(&self, run: &Run<'_>) -> anyhow::Result<String> {
+            let nodes = run.nodes.join(" ");
+            self.calls.borrow_mut().push(format!("prepare {nodes}"));
             if self.unprepared {
                 anyhow::bail!("the files are refused");
             }
-            Ok(())
+            Ok(nodes)
         }
 
-        fn plan(&self, run: &Run<'_>, node: &str) -> anyhow::Result<Planned<String>> {
-            self.calls.borrow_mut().push(format!("plan {node}"));
+        fn plan(
+            &self,
+            run: &Run<'_>,
+            prepared: &String,
+            node: &str,
+        ) -> anyhow::Result<Planned<String>> {
+            self.calls
+                .borrow_mut()
+                .push(format!("plan {node} of {prepared}"));
             if self.failing == Some(node) {
-                return Err(ssh::SshError::Spawn(std::io::ErrorKind::NotFound.into()).into());
+                return Err(failure());
             }
             let configs = node_configs(run.mesh, node)?;
             Ok(Planned {
@@ -386,10 +437,19 @@ mod tests {
             })
         }
 
-        fn write(&self, _run: &Run<'_>, node: &str, write: String) -> anyhow::Result<()> {
+        fn write(
+            &self,
+            _run: &Run<'_>,
+            prepared: &String,
+            node: &str,
+            write: String,
+        ) -> anyhow::Result<()> {
             self.calls
                 .borrow_mut()
-                .push(format!("write {node} {write}"));
+                .push(format!("write {node} {write} of {prepared}"));
+            if self.unwritable == Some(node) {
+                return Err(failure());
+            }
             Ok(())
         }
     }
@@ -431,10 +491,10 @@ mod tests {
             tool.calls.into_inner(),
             [
                 "prepare node-b node-c",
-                "plan node-b",
-                "plan node-c",
-                "write node-b mesh-node-a",
-                "write node-c mesh-node-a",
+                "plan node-b of node-b node-c",
+                "plan node-c of node-b node-c",
+                "write node-b mesh-node-a of node-b node-c",
+                "write node-c mesh-node-a of node-b node-c",
             ]
         );
         assert_eq!(
@@ -452,10 +512,25 @@ mod tests {
     fn a_check_plans_every_node_and_writes_none() {
         let file = three_nodes();
         let tool = Recording::default();
-        let (result, shown) = executed(&tool, &taking(&file, &["node-c"], true));
+        let (result, shown) = executed(&tool, &taking(&file, &[], true));
         result.unwrap();
-        assert_eq!(tool.calls.into_inner(), ["prepare node-c", "plan node-c"]);
-        assert_eq!(shown, ["planned node-c", "done node-c"]);
+        assert_eq!(
+            tool.calls.into_inner(),
+            [
+                "prepare node-b node-c",
+                "plan node-b of node-b node-c",
+                "plan node-c of node-b node-c",
+            ]
+        );
+        assert_eq!(
+            shown,
+            [
+                "planned node-b",
+                "planned node-c",
+                "done node-b",
+                "done node-c"
+            ]
+        );
     }
 
     #[test]
@@ -476,6 +551,36 @@ mod tests {
                 .iter()
                 .any(|c| c.starts_with("write")),
             "a node was written"
+        );
+    }
+
+    #[test]
+    fn a_plan_failure_fails_the_run() {
+        let file = three_nodes();
+        let tool = Recording {
+            failing: Some("node-b"),
+            ..Default::default()
+        };
+        assert!(run(&taking(&file, &[], false), Platform::OpenWRT, &tool).is_err());
+    }
+
+    #[test]
+    fn a_failed_write_stops_the_run_at_its_node_naming_it_and_the_next_node_is_not_written() {
+        let file = three_nodes();
+        let tool = Recording {
+            unwritable: Some("node-b"),
+            ..Default::default()
+        };
+        let (result, _) = executed(&tool, &taking(&file, &[], false));
+        let text = failure_text(&result.unwrap_err());
+        assert!(text.contains("node-b"), "{text}");
+        assert!(
+            !tool
+                .calls
+                .into_inner()
+                .iter()
+                .any(|c| c.starts_with("write node-c")),
+            "node-c was written"
         );
     }
 

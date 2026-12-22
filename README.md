@@ -237,7 +237,8 @@ one. `AwgConfig::secrets` gives the values an `awg` config holds. The feature `t
 `Spec` names a tool's platform and its command, and whether it reaches a node over ssh;
 `command(cli, spec)` adds that command to `cli` (the tool's `clap::command!()`) as
 `slipmesh-<platform> <command> --in <file>... [--node <node>]... [--user <user>] [--check]
-[--diff]`, with `--user` only for a tool with ssh, and `targets` reads it back as `Targets`.
+[--diff]`, with `--user` only for a tool with ssh, and `targets` reads it back as `Targets`, or
+`None` for another command of the tool.
 Without `--node` the command takes every node of its platform (`Mesh::nodes_on`), a node named
 twice once. `--check` writes nothing; `--diff` prints what changes, and with `--check` what would.
 
@@ -248,8 +249,9 @@ is no command, and gives back standard output. A failure carries the exit status
 outputs, but for status 255 or a signal, which end ssh itself: its standard output may then be
 data the node sent before it stopped.
 
-A tool implements `Tool`: `prepare` once for the files as a whole, `plan` for a node, reading and
-computing everything its write needs and writing nothing, and `write` for a node. `run(targets,
+A tool implements `Tool`: `prepare` once for the files as a whole, whose result every `plan` and
+`write` is given, `plan` for a node, reading and computing everything its write needs and writing
+nothing, and `write` for a node. `run(targets,
 platform, tool)` reads the files and the nodes the command takes, then goes in two passes: every
 node planned, its diff printed under a `<node>:` line as soon as it is when `--diff` is set; then,
 but for `--check`, every node written in turn, and each node's counts logged once it is done. An
