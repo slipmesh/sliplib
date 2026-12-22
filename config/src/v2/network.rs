@@ -225,10 +225,10 @@ pub(crate) struct EndpointKeys {
     // Not nullable in the schema: the reader refuses a `null`, so the API server refuses it too.
     #[cfg_attr(feature = "kube", schemars(with = "String"))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    ipv4: Option<String>,
+    pub(crate) ipv4: Option<String>,
     #[cfg_attr(feature = "kube", schemars(with = "String"))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    ipv6: Option<String>,
+    pub(crate) ipv6: Option<String>,
 }
 
 impl From<Endpoint> for EndpointKeys {
@@ -278,6 +278,10 @@ impl TryFrom<EndpointKeys> for Endpoint {
             (None, Some(host)) => (Family::Ipv6, "ipv6", host),
             (None, None) => return Err(EndpointError::NoFamily),
             (Some(_), Some(_)) => return Err(EndpointError::BothFamilies),
+        };
+        let host = match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+            Some(bare) => bare.to_owned(),
+            None => host,
         };
         if host
             .parse::<IpAddr>()
@@ -749,6 +753,7 @@ mod tests {
         for (yaml, family, host) in [
             ("{ipv4: 192.0.2.1}", Family::Ipv4, "192.0.2.1"),
             ("{ipv6: \"2001:db8::1\"}", Family::Ipv6, "2001:db8::1"),
+            ("{ipv6: \"[2001:db8::1]\"}", Family::Ipv6, "2001:db8::1"),
             (
                 "{ipv4: node-b.example.com}",
                 Family::Ipv4,
@@ -776,6 +781,10 @@ mod tests {
             ("{ipv6: 192.0.2.1}", other_family("192.0.2.1", "ipv6")),
             (
                 "{ipv4: \"2001:db8::1\"}",
+                other_family("2001:db8::1", "ipv4"),
+            ),
+            (
+                "{ipv4: \"[2001:db8::1]\"}",
                 other_family("2001:db8::1", "ipv4"),
             ),
             (

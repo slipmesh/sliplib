@@ -49,7 +49,7 @@ pub fn peers(attrs: &[AmneziaWireguardAttribute]) -> BTreeMap<String, Dumped> {
                     .allowed_ips
                     .extend(ips.iter().filter_map(|ip| allowed_ip_to_cidr(&ip.0))),
                 AmneziaWireguardPeerAttribute::Endpoint(address) => {
-                    dumped.peer.endpoint = Some(address.to_string());
+                    dumped.peer.endpoint = Some(*address);
                 }
                 AmneziaWireguardPeerAttribute::PersistentKeepalive(range) => {
                     dumped.peer.persistent_keepalive = *range;

@@ -1,9 +1,9 @@
 //! What every platform's `awg` daemon shares of its config.
 
-use crate::v2::network::InterfacePrefix;
+use crate::v2::network::{Endpoint, EndpointError, EndpointKeys, InterfacePrefix};
 use crate::{Obfuscation, Prefix, Range};
 use serde::{Deserialize, Serialize};
-use sliplib_net::{Ipv4Net, Ipv6Net};
+use sliplib_net::Family;
 use sliplib_secrets::wireguard::PrivateKey;
 
 #[derive(Deserialize, Serialize, Debug, PartialEq)]
@@ -49,27 +49,75 @@ pub struct InterfaceEntry {
 pub struct PeerEntry {
     pub public_key: String,
     /// For display only: the public key is the identity.
+    pub name: String,
+    /// Unset, the peer is waited for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<String>,
-    /// Unset, the peer takes [`PeerEntry::allowed_ips_or_all`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub allowed_ips: Option<Vec<Prefix>>,
+    pub endpoint: Option<PeerEndpoint>,
+    /// A full tunnel is `0.0.0.0/0` and `::/0`.
+    pub allowed_ips: Vec<Prefix>,
     /// Seconds, or a range the module draws from at every timer; `0` or unset sends none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub persistent_keepalive: Option<Range<u16>>,
 }
 
-impl PeerEntry {
-    /// Its own, or `0.0.0.0/0` and `::/0`.
-    pub fn allowed_ips_or_all(&self) -> Vec<Prefix> {
-        self.allowed_ips.clone().unwrap_or_else(|| {
-            vec![
-                Prefix(Ipv4Net::default().into()),
-                Prefix(Ipv6Net::default().into()),
-            ]
-        })
+/// Where a peer is dialed: an address, or a name resolved in its family alone, and a port. Written
+/// as `{ipv4: <host>, port: <port>}` or `{ipv6: …}`.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(try_from = "PeerEndpointKeys", into = "PeerEndpointKeys")]
+pub struct PeerEndpoint {
+    host: Endpoint,
+    port: u16,
+}
+
+impl PeerEndpoint {
+    pub fn new(host: Endpoint, port: u16) -> Self {
+        Self { host, port }
+    }
+
+    pub fn family(&self) -> Family {
+        self.host.family()
+    }
+
+    /// As written.
+    pub fn host(&self) -> &str {
+        self.host.host()
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PeerEndpointKeys {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ipv4: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ipv6: Option<String>,
+    port: u16,
+}
+
+impl TryFrom<PeerEndpointKeys> for PeerEndpoint {
+    type Error = EndpointError;
+
+    fn try_from(keys: PeerEndpointKeys) -> Result<Self, EndpointError> {
+        let host = Endpoint::try_from(EndpointKeys {
+            ipv4: keys.ipv4,
+            ipv6: keys.ipv6,
+        })?;
+        Ok(Self::new(host, keys.port))
+    }
+}
+
+impl From<PeerEndpoint> for PeerEndpointKeys {
+    fn from(endpoint: PeerEndpoint) -> Self {
+        let EndpointKeys { ipv4, ipv6 } = endpoint.host.into();
+        Self {
+            ipv4,
+            ipv6,
+            port: endpoint.port,
+        }
     }
 }
 
@@ -139,13 +187,21 @@ mod tests {
     fn a_list_or_the_obfuscation_left_out_is_refused_naming_it() {
         let whole = "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    \
                      addresses: []\n    private_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    \
-                     obfuscation: {}\n    peers: []\n";
+                     obfuscation: {}\n    peers: [{public_key: k, name: n, allowed_ips: []}]\n";
         sliplib_yaml::from_str::<AwgConfig>(whole).unwrap();
         for (key, left_out) in [
             ("interfaces", "interface_prefix: mesh-\n".to_owned()),
             ("addresses", whole.replace("    addresses: []\n", "")),
             ("obfuscation", whole.replace("    obfuscation: {}\n", "")),
-            ("peers", whole.replace("    peers: []\n", "")),
+            (
+                "peers",
+                whole.replace(
+                    "    peers: [{public_key: k, name: n, allowed_ips: []}]\n",
+                    "",
+                ),
+            ),
+            ("name", whole.replace("name: n, ", "")),
+            ("allowed_ips", whole.replace(", allowed_ips: []", "")),
         ] {
             let refused = sliplib_yaml::from_str::<AwgConfig>(&left_out).unwrap_err();
             assert!(refused.to_string().contains(key), "{key}: {refused}");
@@ -164,7 +220,8 @@ interfaces:
     peers:
       - public_key: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
         name: east
-        endpoint: "192.0.2.7:51820"
+        endpoint: {ipv6: "2001:db8::7", port: 51820}
+        allowed_ips: ["0.0.0.0/0", "::/0"]
         persistent_keepalive: 20-30
   - name: mesh-e5f6a7b8
     listen_port: 51900
@@ -195,6 +252,7 @@ interfaces:
       disable_cookies: false
     peers:
       - public_key: "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD="
+        name: west
         allowed_ips: ["203.0.113.5/32"]
         # A key of earlier releases: read, and ignored.
         advanced_security: true
@@ -209,16 +267,19 @@ interfaces:
         assert!(sliplib_yaml::from_str::<AwgConfig>(&without_prefix).is_err());
         assert_eq!(cfg.interfaces.len(), 2);
         let dialed = &cfg.interfaces[0].peers[0];
-        assert_eq!(dialed.name.as_deref(), Some("east"));
-        assert_eq!(dialed.endpoint.as_deref(), Some("192.0.2.7:51820"));
+        assert_eq!(dialed.name, "east");
+        let endpoint = dialed.endpoint.as_ref().unwrap();
+        assert_eq!(
+            (endpoint.family(), endpoint.host(), endpoint.port()),
+            (Family::Ipv6, "2001:db8::7", 51820)
+        );
         assert_eq!(
             dialed.persistent_keepalive,
             Some(Range::new(20, 30).unwrap())
         );
-        assert_eq!(dialed.allowed_ips, None);
         assert_eq!(
             cfg.interfaces[1].peers[0].allowed_ips,
-            Some(vec![Prefix::try_from("203.0.113.5/32".to_owned()).unwrap()])
+            [Prefix::try_from("203.0.113.5/32".to_owned()).unwrap()]
         );
         assert_eq!(cfg.interfaces[1].obfuscation.s3, Some(60));
         assert_eq!(
@@ -242,7 +303,7 @@ interfaces:
     }
 
     #[test]
-    fn a_peer_with_nothing_optional_set_is_written_with_its_public_key_alone() {
+    fn a_peer_with_nothing_optional_set_is_written_with_its_key_name_and_allowed_ips_alone() {
         let written = sliplib_yaml::to_value(waited_for(dialed(None))).unwrap();
         let keys: Vec<&str> = written["interfaces"][0]["peers"][0]
             .as_mapping()
@@ -250,7 +311,7 @@ interfaces:
             .keys()
             .map(|key| key.as_str().unwrap())
             .collect();
-        assert_eq!(keys, ["public_key"]);
+        assert_eq!(keys, ["public_key", "name", "allowed_ips"]);
     }
 
     #[test]
@@ -259,7 +320,7 @@ interfaces:
             ("addresses: [not-a-cidr]", "interfaces[0].addresses"),
             ("addresses: [198.51.100.1]", "interfaces[0].addresses"),
             (
-                "peers: [{public_key: k, allowed_ips: [not-a-cidr]}]",
+                "peers: [{public_key: k, name: n, allowed_ips: [not-a-cidr]}]",
                 "interfaces[0].peers[0].allowed_ips",
             ),
         ] {
@@ -274,28 +335,13 @@ interfaces:
         }
     }
 
-    #[test]
-    fn a_peer_without_allowed_ips_takes_every_address_and_one_with_them_its_own() {
-        let mut peer = PeerEntry {
-            public_key: "k".to_owned(),
-            name: None,
-            endpoint: None,
-            allowed_ips: None,
-            persistent_keepalive: None,
-        };
-        let text = |list: Vec<Prefix>| list.iter().map(|p| p.0.to_string()).collect::<Vec<_>>();
-        assert_eq!(text(peer.allowed_ips_or_all()), ["0.0.0.0/0", "::/0"]);
-        peer.allowed_ips = Some(vec![Prefix::try_from("203.0.113.1/32".to_owned()).unwrap()]);
-        assert_eq!(text(peer.allowed_ips_or_all()), ["203.0.113.1/32"]);
-    }
-
     fn dialed(persistent_keepalive: Option<Range<u16>>) -> AwgConfig {
         let mut a = iface("mesh-a");
         a.peers.push(PeerEntry {
             public_key: "k".to_string(),
-            name: None,
-            endpoint: Some("192.0.2.1:51820".to_string()),
-            allowed_ips: None,
+            name: "n".to_string(),
+            endpoint: Some(sliplib_yaml::from_str("{ipv4: 192.0.2.1, port: 51820}").unwrap()),
+            allowed_ips: vec![],
             persistent_keepalive,
         });
         awg(vec![a])

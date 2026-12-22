@@ -22,28 +22,6 @@ pub fn endpoint(endpoint: &str, port: u16) -> String {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("the endpoint {0:?} is not `host:port` of a name or an address")]
-pub struct EndpointError(String);
-
-/// The host and the port of an [`endpoint`], an IPv6 address without its brackets.
-pub fn split_endpoint(endpoint: &str) -> Result<(&str, u16), EndpointError> {
-    let refused = || EndpointError(endpoint.to_owned());
-    let (host, port) = endpoint.rsplit_once(':').ok_or_else(refused)?;
-    let host = host
-        .strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .unwrap_or(host);
-    let is_host = !host.is_empty()
-        && host
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'));
-    match (is_host, port.parse()) {
-        (true, Ok(port)) => Ok((host, port)),
-        _ => Err(refused()),
-    }
-}
-
 /// `fe80::` and the low 32 bits: `3fff::a1b2:c3d4` gives `fe80::a1b2:c3d4`. Under a /p longer than
 /// /96 they hold the network's bits too: under `3fff::ab:cd00/120`, `ab:cdXX`.
 pub(crate) fn link_local_from_loopback(ipv6_loopback: Ipv6Addr) -> Ipv6Addr {
@@ -74,29 +52,5 @@ mod tests {
         );
         assert_eq!(endpoint("192.0.2.10", 51820), "192.0.2.10:51820");
         assert_eq!(endpoint("2001:db8::10", 51820), "[2001:db8::10]:51820");
-    }
-
-    #[test]
-    fn an_endpoint_splits_into_the_host_without_brackets_and_the_port() {
-        for host in ["node-a.example.com", "192.0.2.10", "2001:db8::10"] {
-            assert_eq!(
-                split_endpoint(&endpoint(host, 51820)).unwrap(),
-                (host, 51820)
-            );
-        }
-    }
-
-    #[test]
-    fn an_endpoint_whose_host_no_name_or_address_holds_is_refused_naming_it() {
-        for endpoint in [
-            "node-a.example.com;evil:51820",
-            "node-a example.com:51820",
-            ":51820",
-            "node-a.example.com",
-            "node-a.example.com:port",
-        ] {
-            let error = split_endpoint(endpoint).unwrap_err().to_string();
-            assert!(error.contains(endpoint), "{error}");
-        }
     }
 }

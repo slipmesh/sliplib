@@ -23,4 +23,5 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]
+sliplib-yaml.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }

@@ -10,9 +10,9 @@ use netlink_packet_amneziawg::{
     AmneziaWireguardAttribute, AmneziaWireguardPeer, AmneziaWireguardPeerAttribute,
     AmneziaWireguardPeerFlags,
 };
-use sliplib_config::awg::{InterfaceEntry, PeerEntry};
-use sliplib_net::IpNet;
+use sliplib_config::awg::{InterfaceEntry, PeerEndpoint, PeerEntry};
 use sliplib_net::route::RtClient;
+use sliplib_net::{Family, IpNet};
 use sliplib_secrets::wireguard::decode_key;
 use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
@@ -20,13 +20,12 @@ use std::net::{IpAddr, SocketAddr};
 /// The kind of link the kernel module registers.
 const KIND: &str = "amneziawg";
 
-/// One peer, resolved to exactly what the kernel needs - `allowed_ips` is always concrete (the
-/// full-tunnel default if the config entry left it unset) and `endpoint` is already DNS-resolved.
+/// One peer as the kernel holds it, its endpoint resolved to an address.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Peer {
     pub public_key: String,
     pub allowed_ips: Vec<IpNet>,
-    pub endpoint: Option<String>,
+    pub endpoint: Option<SocketAddr>,
     /// As the module holds it: it draws the interval out of the range at every re-arm. The zero
     /// range is no keepalive.
     pub persistent_keepalive: AmneziaWireguardRange<u16>,
@@ -51,20 +50,14 @@ fn last_known_good(existing: &Peer, keepalive: AmneziaWireguardRange<u16>) -> Pe
 /// Why one peer is left out of a pass, the others going ahead.
 #[derive(Debug, thiserror::Error)]
 enum Unusable {
-    #[error("failed to resolve endpoint {endpoint:?}")]
+    #[error("failed to resolve endpoint {host:?}")]
     Lookup {
-        endpoint: String,
+        host: String,
         #[source]
         source: sliplib_net::dns::Error,
     },
-    #[error("no addresses found for endpoint {0:?}")]
-    NoAddress(String),
-    #[error("unparsable resolved endpoint {endpoint:?}")]
-    Endpoint {
-        endpoint: String,
-        #[source]
-        source: std::net::AddrParseError,
-    },
+    #[error("no {family:?} address found for endpoint {host:?}")]
+    NoAddress { host: String, family: Family },
 }
 
 /// What the kernel holds of the peer `public_key`, if it holds it.
@@ -76,13 +69,9 @@ async fn resolve_peer(
     entry: &PeerEntry,
     keepalive: AmneziaWireguardRange<u16>,
 ) -> Result<Peer, Unusable> {
-    let allowed_ips = entry
-        .allowed_ips_or_all()
-        .into_iter()
-        .map(|prefix| prefix.0)
-        .collect();
+    let allowed_ips = entry.allowed_ips.iter().map(|prefix| prefix.0).collect();
     let endpoint = match &entry.endpoint {
-        Some(host_port) => Some(resolve_endpoint(host_port).await?),
+        Some(endpoint) => Some(resolve_endpoint(endpoint).await?),
         None => None,
     };
     Ok(Peer {
@@ -93,17 +82,25 @@ async fn resolve_peer(
     })
 }
 
-async fn resolve_endpoint(host_port: &str) -> Result<String, Unusable> {
-    let mut addrs = sliplib_net::dns::lookup(host_port)
+/// Over its family alone: the MTU of the link is computed for it.
+async fn resolve_endpoint(endpoint: &PeerEndpoint) -> Result<SocketAddr, Unusable> {
+    let host = endpoint.host();
+    let found = sliplib_net::dns::lookup((host, endpoint.port()))
         .await
         .map_err(|source| Unusable::Lookup {
-            endpoint: host_port.to_owned(),
+            host: host.to_owned(),
             source,
         })?;
-    let addr: SocketAddr = addrs
-        .next()
-        .ok_or_else(|| Unusable::NoAddress(host_port.to_owned()))?;
-    Ok(addr.to_string())
+    of_family(found, endpoint.family()).ok_or_else(|| Unusable::NoAddress {
+        host: host.to_owned(),
+        family: endpoint.family(),
+    })
+}
+
+fn of_family(found: impl IntoIterator<Item = SocketAddr>, family: Family) -> Option<SocketAddr> {
+    found
+        .into_iter()
+        .find(|address| address.is_ipv4() == (family == Family::Ipv4))
 }
 
 fn allowed_ip(net: IpNet) -> AmneziaWireguardAllowedIp {
@@ -172,28 +169,21 @@ fn diff_peers(previous: &[Peer], desired: &[Peer]) -> Vec<(String, Option<Peer>)
 }
 
 /// The attributes that add `peer` or replace what the kernel holds for it.
-fn replace_peer_attrs(
-    public_key: [u8; 32],
-    peer: &Peer,
-) -> Result<Vec<AmneziaWireguardPeerAttribute>, Unusable> {
+fn replace_peer_attrs(public_key: [u8; 32], peer: &Peer) -> Vec<AmneziaWireguardPeerAttribute> {
     let allowed_ips = peer.allowed_ips.iter().copied().map(allowed_ip).collect();
     let mut attrs = vec![
         AmneziaWireguardPeerAttribute::PublicKey(public_key),
         AmneziaWireguardPeerAttribute::Flags(AmneziaWireguardPeerFlags::ReplaceAllowedIps),
         AmneziaWireguardPeerAttribute::AllowedIps(allowed_ips),
     ];
-    if let Some(endpoint) = &peer.endpoint {
-        let addr: SocketAddr = endpoint.parse().map_err(|source| Unusable::Endpoint {
-            endpoint: endpoint.clone(),
-            source,
-        })?;
-        attrs.push(AmneziaWireguardPeerAttribute::Endpoint(addr));
+    if let Some(endpoint) = peer.endpoint {
+        attrs.push(AmneziaWireguardPeerAttribute::Endpoint(endpoint));
     }
     // Sent even when zero: an omitted attribute keeps what the kernel holds.
     attrs.push(AmneziaWireguardPeerAttribute::PersistentKeepalive(
         peer.persistent_keepalive,
     ));
-    Ok(attrs)
+    attrs
 }
 
 /// Applies exactly the peers that changed - unrelated peers keep their live session untouched.
@@ -221,12 +211,7 @@ async fn sync_peers(
             }
         };
         match peer {
-            Some(peer) => match replace_peer_attrs(decoded, &peer) {
-                Ok(attrs) => wg_peers.push(AmneziaWireguardPeer(attrs)),
-                Err(e) => {
-                    tracing::warn!(public_key, error = chain(&e), "skipping peer")
-                }
-            },
+            Some(peer) => wg_peers.push(AmneziaWireguardPeer(replace_peer_attrs(decoded, &peer))),
             None => {
                 wg_peers.push(AmneziaWireguardPeer(vec![
                     AmneziaWireguardPeerAttribute::PublicKey(decoded),
@@ -352,8 +337,6 @@ pub async fn ensure_interface(
             },
         }
     }
-    desired.sort_by(|a, b| a.public_key.cmp(&b.public_key));
-
     sync_peers(awg, &iface.name, &previous, &desired).await?;
     Ok(())
 }
@@ -395,7 +378,7 @@ mod tests {
         Peer {
             public_key: public_key.to_string(),
             allowed_ips: allowed_ips.iter().map(|s| s.parse().unwrap()).collect(),
-            endpoint: endpoint.map(str::to_string),
+            endpoint: endpoint.map(|endpoint| endpoint.parse().unwrap()),
             persistent_keepalive: match endpoint {
                 Some(_) => wire(Range::from(25)),
                 None => AmneziaWireguardRange::default(),
@@ -514,13 +497,13 @@ mod tests {
             ),
             (peer("k1", &["203.0.113.1/32"], None), waited_for),
         ] {
-            assert_eq!(replace_peer_attrs(KEY, &peer).unwrap(), attrs);
+            assert_eq!(replace_peer_attrs(KEY, &peer), attrs);
         }
     }
 
     #[test]
     fn a_peer_is_sent_its_own_keepalive_and_none_without_one() {
-        const DIALED: Option<&str> = Some("node-b.example.net:51820");
+        const DIALED: Option<&str> = Some("{ipv4: node-b.example.net, port: 51820}");
         let with = |endpoint, own: Option<Range<u16>>| PeerEntry {
             persistent_keepalive: own,
             ..entry(endpoint)
@@ -544,11 +527,13 @@ mod tests {
     }
 
     #[test]
-    fn an_unparsable_endpoint_refuses_the_peer_and_names_it() {
-        let err = replace_peer_attrs(KEY, &peer("k1", &["203.0.113.1/32"], Some("node-b:51820")))
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("node-b:51820"), "{err}");
+    fn an_endpoint_takes_the_first_address_of_its_family_and_none_of_the_other() {
+        let found: Vec<SocketAddr> = ["[2001:db8::1]:51820", "192.0.2.1:51820", "192.0.2.2:51820"]
+            .map(|address| address.parse().unwrap())
+            .into();
+        assert_eq!(of_family(found.clone(), Family::Ipv4), Some(found[1]));
+        assert_eq!(of_family(found.clone(), Family::Ipv6), Some(found[0]));
+        assert_eq!(of_family(found[1..].to_vec(), Family::Ipv6), None);
     }
 
     #[test]
@@ -597,9 +582,9 @@ mod tests {
     fn entry(endpoint: Option<&str>) -> PeerEntry {
         PeerEntry {
             public_key: "k1".to_string(),
-            name: None,
-            endpoint: endpoint.map(str::to_string),
-            allowed_ips: None,
+            name: "node-b".to_string(),
+            endpoint: endpoint.map(|endpoint| sliplib_yaml::from_str(endpoint).unwrap()),
+            allowed_ips: vec![],
             persistent_keepalive: None,
         }
     }
@@ -719,8 +704,15 @@ mod tests {
 
     #[tokio::test]
     async fn an_ip_endpoint_resolves_to_itself() {
-        for endpoint in ["198.51.100.4:51820", "[2001:db8::1]:51820"] {
-            assert_eq!(resolve_endpoint(endpoint).await.unwrap(), endpoint);
+        for (endpoint, address) in [
+            ("{ipv4: 198.51.100.4, port: 51820}", "198.51.100.4:51820"),
+            ("{ipv6: '2001:db8::1', port: 51820}", "[2001:db8::1]:51820"),
+        ] {
+            let endpoint = sliplib_yaml::from_str(endpoint).unwrap();
+            assert_eq!(
+                resolve_endpoint(&endpoint).await.unwrap(),
+                address.parse::<SocketAddr>().unwrap()
+            );
         }
     }
 }
