@@ -18,7 +18,7 @@ metrics:
   router:
     port: 9324
 ---
-# A stub. A real template starts from the reference one `slipmesh-taloscfg template` prints,
+# A stub. A real template starts from the reference one `slipmesh-talos template` prints,
 # and its `base` is the one printed with it.
 slipmesh:
   kind: template
