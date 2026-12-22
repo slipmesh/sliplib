@@ -33,9 +33,9 @@ exclude_re = [
     "replace fixture_key -> ",
     # What a tool prints and logs: each tool's own tests run its binary and read them.
     "tool/src/lib.rs:.*replace (Counts::log|print_diff) with \\(\\)",
-    # A tool's whole process: each tool's own tests run its binary. What it shows and the exit
-    # code it gives are decided in `Report::shown` and `finish`, and tested.
+    # A tool's whole process and where it logs: each tool's own tests run its binary.
     "tool/src/lib.rs:.*replace main -> ",
+    "runtime/src/lib.rs:.*replace init_tool_tracing with \\(\\)",
     # Helpers for other crates' tests, which fail without a valid network or file.
     "tool/src/test_support.rs:",
     # Runs ssh, which reaches a device: only a live one tells a call from none.

@@ -33,8 +33,8 @@
 
 - A public function returns a typed error of the crate's own, with `Display` and `source()`: no
   `anyhow` in a public signature, so the caller adds the context it knows.
-- The one exception: the function a tool passes to `sliplib-tool`'s `main` returns
-  `anyhow::Result`, since `main` only logs its error.
+- The one exception: `sliplib-tool`'s `Tool` methods and `run` return `anyhow::Result`, since a
+  run's error is only logged, with its every cause, by `finish`.
 - `unwrap`/`expect` only in tests.
 - A type read from text has no `serde(flatten)`, `untagged` or internal `tag`: serde reads them
   through a buffer, and the refusal loses its key and line. Where one text holds several types'

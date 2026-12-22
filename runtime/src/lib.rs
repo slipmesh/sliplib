@@ -11,13 +11,26 @@ pub use serve::{ServeError, Shutdown, serve};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 
-/// To stdout, by `RUST_LOG`. No timestamp or colour: Talos's service log and the container runtime
-/// stamp each line and store it as text.
+/// A daemon's: to stdout, by `RUST_LOG`. No timestamp or colour: Talos's service log and the
+/// container runtime stamp each line and store it as text.
 pub fn init_tracing() {
+    init(std::io::stdout);
+}
+
+/// A command-line tool's: as [`init_tracing`], to stderr, leaving stdout to what the tool prints.
+pub fn init_tool_tracing() {
+    init(std::io::stderr);
+}
+
+fn init<W>(writer: W)
+where
+    W: for<'w> tracing_subscriber::fmt::MakeWriter<'w> + Send + Sync + 'static,
+{
     tracing_subscriber::fmt()
         .with_env_filter(filter(std::env::var("RUST_LOG").ok().as_deref()))
         .without_time()
         .with_ansi(false)
+        .with_writer(writer)
         .init();
 }
 
