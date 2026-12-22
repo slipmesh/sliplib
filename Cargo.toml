@@ -39,7 +39,7 @@ rand = "0.10.4"
 # The amneziawg module's generic netlink family, ours, from a release tag. Its types implement the
 # traits of the netlink-packet-core and netlink-packet-generic below and of rtnetlink's
 # netlink-packet-route, so their majors move together.
-netlink-packet-amneziawg = { git = "https://github.com/slipmesh/netlink-packet-amneziawg", tag = "v0.2.0" }
+netlink-packet-amneziawg = { git = "https://github.com/slipmesh/netlink-packet-amneziawg", tag = "v0.2.1" }
 netlink-packet-core = "0.9.0"
 netlink-packet-generic = "0.5.0"
 # Re-exports the netlink-packet-route it is built on, so no second copy is depended on.
