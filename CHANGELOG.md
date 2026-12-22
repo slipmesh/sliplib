@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.43.0] - 2026-12-22
+
+### Breaking changes 💥
+
+- Plan every node before any is written (#192)
+
+### Build system 🛠️
+
+- Update rust crate netlink-packet-amneziawg to v0.2.1 (main) (#190)
+
+### CI/CD ⚙️
+
+- Call the shared workflows from SvarogLab/.github v4.1.0 (#189)
+
 ## [0.42.1] - 2026-12-21
 
 ### Added ✨
