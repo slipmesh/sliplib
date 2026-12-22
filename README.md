@@ -93,7 +93,7 @@ spec:
     node-c: {}
 ```
 
-### Installing
+### Install
 
 A release carries the tool built for Linux, statically linked, as `slipmesh-linux-amd64` and
 `slipmesh-linux-arm64`, with their checksums in `SHA256SUMS`:
