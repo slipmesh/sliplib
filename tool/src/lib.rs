@@ -155,7 +155,9 @@ pub struct Counts {
 }
 
 impl Counts {
-    fn log(&self, node: &str, check: bool) {
+    /// Logs what `node` changed, or with `check` would change, as every tool does once a node is
+    /// done.
+    pub fn log(&self, node: &str, check: bool) {
         tracing::info!(
             node,
             added = self.added,
