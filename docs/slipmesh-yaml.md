@@ -615,11 +615,12 @@ addresses them. `underlay` states, in one entry by name, what the links need to 
 
 The key under `endpoint` is the family the links to the node are dialed over, and the
 [MTU](#the-mtu-of-the-mesh) is counted for it; an address of the other family under it is an error.
-A host name says no family, so the key says it. A peer dials the first address the resolver
-returns, and a `routeros` device resolves the name itself, so a name with addresses of both
-families has to resolve to the family of its key first, or the links carry an MTU counted for the
-other family's header. What is not an IP address is a name, which the loader takes as written and
-the consumer resolves. Each link dials the endpoint at its own port, so `endpoint` holds no port.
+A host name says no family, so the key says it. A `talos` node dials the first address of that
+family the resolver returns. A `routeros` or `openwrt` device resolves the name itself, so towards
+one a name with addresses of both families has to resolve to the family of its key first, or the
+links carry an MTU counted for the other family's header. What is not an IP address is a name,
+which the loader takes as written and the consumer resolves. Each link dials the endpoint at its
+own port, so `endpoint` holds no port.
 
 An entry without `endpoint` is a node behind NAT or without a fixed address. It is never dialed: it
 dials the other end of each of its links.

@@ -133,7 +133,7 @@ Linux only:
   and their addresses, and a wake-up after any link, route or address change, read as it comes so
   that a burst is one wake. A route without a metric takes the kernel's default, 0 for IPv4 and
   1024 for IPv6;
-- `dns`: `dns::lookup`, a `host:port` resolved with a timeout;
+- `dns`: `dns::lookup`, a host and port resolved with a timeout;
 - `nft`: `nft::apply` and `nft::all_present`, through the `nft` binary;
 - `testing`: `own_network_namespace()` and `ip(args)`, for tests that need a network namespace.
 

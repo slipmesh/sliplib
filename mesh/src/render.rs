@@ -4,14 +4,14 @@ use crate::addressing;
 use crate::mtu::MtuError;
 use crate::network::{Mesh, PRIVATE_KEY, UnknownNode};
 use crate::secrets::{MissingSecret, unminted};
-use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEntry};
+use sliplib_config::awg::{AwgConfig, InterfaceEntry, PeerEndpoint, PeerEntry};
 use sliplib_config::router::{
     AnnounceEntry, BfdSettings, BgpPeerEntry, Loopbacks, NodeIdentity, OspfSettings, RouterConfig,
 };
 use sliplib_config::v2::network::{LinkKind, Node, uplink_mark};
 use sliplib_config::v2::{Name, Platform};
 use sliplib_config::{Obfuscation, ObfuscationError, Prefix, Range};
-use sliplib_net::Ipv6Net;
+use sliplib_net::{Ipv4Net, Ipv6Net};
 use sliplib_secrets::wireguard::KeyError;
 use std::net::{IpAddr, Ipv6Addr};
 
@@ -186,7 +186,7 @@ fn mesh_interfaces_for(
         let endpoint = peer_node
             .underlay()
             .and_then(|underlay| underlay.endpoint.as_ref())
-            .map(|endpoint| addressing::endpoint(endpoint.host(), port));
+            .map(|endpoint| PeerEndpoint::new(endpoint.clone(), port));
         let persistent_keepalive = endpoint.is_some().then(|| keepalive_of(&link.kind));
 
         let interface = InterfaceEntry {
@@ -199,15 +199,23 @@ fn mesh_interfaces_for(
             fwmark,
             peers: vec![PeerEntry {
                 public_key: peer_private_key.public_key().map_err(key_of(peer_name))?,
-                name: Some(peer_name.to_owned()),
+                name: peer_name.to_owned(),
                 endpoint,
-                allowed_ips: None,
+                allowed_ips: full_tunnel(),
                 persistent_keepalive,
             }],
         };
         out.push(interface);
     }
     Ok(out)
+}
+
+/// A mesh link's peer is the next hop for whatever the router sends it.
+fn full_tunnel() -> Vec<Prefix> {
+    vec![
+        Prefix(Ipv4Net::default().into()),
+        Prefix(Ipv6Net::default().into()),
+    ]
 }
 
 /// On a `wireguard` link that sets none: what WireGuard's tools suggest behind NAT.
@@ -383,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn a_peer_dialed_over_ipv6_is_dialed_in_brackets() {
+    fn a_peer_is_dialed_at_the_host_and_in_the_family_of_its_endpoint() {
         // Both ends of a link are dialed over one family.
         let network = example(
             "{nodes: {node-a: {underlay: {wan: {endpoint: {ipv4: null, ipv6: '2001:db8::1'}}}}, \
@@ -397,9 +405,10 @@ mod tests {
             .iter()
             .find(|interface| interface.name == "mesh-node-b")
             .unwrap();
+        let endpoint = interface.peers[0].endpoint.as_ref().unwrap();
         assert_eq!(
-            interface.peers[0].endpoint.as_deref(),
-            Some("[2001:db8::11]:51830")
+            (endpoint.family(), endpoint.host(), endpoint.port()),
+            (sliplib_net::Family::Ipv6, "2001:db8::11", 51830)
         );
     }
 
@@ -809,8 +818,9 @@ mod tests {
         };
         let of_node_a = network.node("node-a").unwrap().private_key().unwrap();
         assert_eq!(peer.public_key, of_node_a.public_key().unwrap());
-        assert_eq!(peer.name.as_deref(), Some("node-a"));
-        assert_eq!(peer.allowed_ips, None);
+        assert_eq!(peer.name, "node-a");
+        let allowed_ips: Vec<String> = peer.allowed_ips.iter().map(|p| p.0.to_string()).collect();
+        assert_eq!(allowed_ips, ["0.0.0.0/0", "::/0"]);
     }
 
     #[test]

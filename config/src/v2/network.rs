@@ -225,10 +225,10 @@ pub(crate) struct EndpointKeys {
     // Not nullable in the schema: the reader refuses a `null`, so the API server refuses it too.
     #[cfg_attr(feature = "kube", schemars(with = "String"))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    ipv4: Option<String>,
+    pub(crate) ipv4: Option<String>,
     #[cfg_attr(feature = "kube", schemars(with = "String"))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    ipv6: Option<String>,
+    pub(crate) ipv6: Option<String>,
 }
 
 impl From<Endpoint> for EndpointKeys {

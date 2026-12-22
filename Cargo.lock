@@ -2160,6 +2160,7 @@ dependencies = [
  "sliplib-config",
  "sliplib-net",
  "sliplib-secrets",
+ "sliplib-yaml",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
