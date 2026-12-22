@@ -93,19 +93,23 @@ spec:
     node-c: {}
 ```
 
-### Installing
+### Install
 
 A release carries the tool built for Linux, statically linked, as `slipmesh-linux-amd64` and
 `slipmesh-linux-arm64`, with their checksums in `SHA256SUMS`:
 
 ```bash
-gh release download --repo slipmesh/sliplib --pattern slipmesh-linux-amd64 --pattern SHA256SUMS
+gh release download <tag> --repo slipmesh/sliplib --pattern slipmesh-linux-amd64 --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 install -D -m 0755 slipmesh-linux-amd64 "$HOME/.local/bin/slipmesh"
 ```
 
-On arm64, `arm64` takes the place of `amd64`. From a checkout, `cargo install --locked --path
-slipmesh` builds the tool for the host.
+On arm64, `arm64` takes the place of `amd64`; the tags are listed on the Releases page. To build
+the tool for the host instead:
+
+```bash
+cargo install --locked --git https://github.com/slipmesh/sliplib --tag <tag> slipmesh
+```
 
 ## Using a crate
 
