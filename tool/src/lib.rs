@@ -148,7 +148,7 @@ pub fn targets(matches: &clap::ArgMatches, spec: &Spec) -> Option<Targets> {
 /// A tool's whole `main`: logging set up, `cli` with the command of `spec` parsed, then [`run`]
 /// and [`finish`]. `cli` gives the tool's name, version and about: `clap::command!()`.
 pub fn main(cli: clap::Command, spec: &Spec, tool: &impl Tool) -> ExitCode {
-    sliplib_runtime::init_tracing();
+    sliplib_runtime::init_tool_tracing();
     let name = cli.get_name().to_owned();
     let result = match targets(&command(cli, spec).get_matches(), spec) {
         Some(targets) => run(&targets, spec.platform, tool),

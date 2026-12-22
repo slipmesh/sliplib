@@ -163,7 +163,8 @@ the files lack; a tool that creates secrets builds with it.
 ### `sliplib-runtime`
 
 `init_tracing()` logs to stdout by `RUST_LOG`, INFO where it is unset, with no timestamp or colour;
-call it first in `main`. `serve(name, shutdown_timeout, work)` runs a daemon until SIGTERM or
+call it first in a daemon's `main`. `init_tool_tracing()` is the same to stderr, for a command-line
+tool whose stdout is its output. `serve(name, shutdown_timeout, work)` runs a daemon until SIGTERM or
 SIGINT; work still running `shutdown_timeout` later is dropped and `serve` fails, so keep it below
 the sender's wait before SIGKILL:
 
@@ -256,8 +257,9 @@ platform, tool)` reads the files and the nodes the command takes, then goes in t
 node planned, its diff printed under a `<node>:` line as soon as it is when `--diff` is set; then,
 but for `--check`, every node written in turn, and each node's counts logged once it is done. An
 error in the first pass writes nothing; one in the second stops it at that node. `finish` logs a
-failure with every cause and gives the exit code 1. `main(cli, spec, tool)` is a tool's whole
-`main`: logging, `command`, `run`, `finish`; a tool with a further subcommand of its own calls
+failure with every cause and gives the exit code 1. The diff goes to stdout, the counts and the
+failure to stderr with `init_tool_tracing`. `main(cli, spec, tool)` is a tool's whole `main`:
+`init_tool_tracing`, `command`, `run`, `finish`; a tool with a further subcommand of its own calls
 them itself. `print_diff` colours a diff's lines by their first character.
 `plan::diff(current, desired, key, unchanged)` plans one table: held rows matched by `key` are
 updated unless `unchanged` says so, the others removed, and what is missing added in the order of
