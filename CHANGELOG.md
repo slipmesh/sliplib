@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.44.0] - 2026-12-22
+
+### Breaking changes 💥
+
+- Carry a peer's endpoint by family and its allowed ips in full (#196)
+
+### Documentation 📚
+
+- Name the talos generator slipmesh-talos (#193)
+- Install slipmesh from a release tag (#195)
+
 ## [0.43.0] - 2026-12-22
 
 ### Breaking changes 💥
