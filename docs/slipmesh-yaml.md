@@ -304,7 +304,7 @@ serves, on its own nodes, the documents that reach them.
 
 | `platform` | tool |
 | --- | --- |
-| `talos` | the Talos generator, `slipmesh-taloscfg` |
+| `talos` | the Talos generator, `slipmesh-talos` |
 | `routeros` | the RouterOS tool, `slipmesh-routeros` |
 | `openwrt` | no tool configures its nodes yet |
 
@@ -1082,8 +1082,8 @@ A daemon's reference template comes with the Talos generator, which prints a `te
 holding it, `base` included, to add to the files and edit there:
 
 ```bash
-slipmesh-taloscfg template router
-slipmesh-taloscfg template firewall
+slipmesh-talos template router
+slipmesh-talos template firewall
 ```
 
 The text in the files is the one a node gets, and a newer reference does not replace it there;
@@ -1106,11 +1106,11 @@ What the Talos generator refuses:
 Only the template a node gets is checked so: one overridden on every node it reaches is not.
 
 A node that no template of a daemon reaches gets the reference of the generator release that runs
-`generate`, the one `slipmesh-taloscfg template <daemon>` prints, checked like a template in the
+`generate`, the one `slipmesh-talos template <daemon>` prints, checked like a template in the
 files. A newer generator gives such a node its newer reference with no warning: `base` is only on
 documents in the files.
 
-Those checks of the text are the generator's, `slipmesh-taloscfg generate --check`.
+Those checks of the text are the generator's, `slipmesh-talos generate --check`.
 `slipmesh check` reads the block, not the body.
 
 ### `patch`
@@ -1203,7 +1203,7 @@ but the bodies of `platform`, `template`, `patch` and `vars` documents; the colu
 says what it writes. How each tool is run, and what it writes or changes, is in its own
 documentation.
 
-| part | `slipmesh` writes | on `talos`, `slipmesh-taloscfg` | on `routeros`, `slipmesh-routeros` |
+| part | `slipmesh` writes | on `talos`, `slipmesh-talos` | on `routeros`, `slipmesh-routeros` |
 | --- | --- | --- | --- |
 | `addressing`, `nodes`, `mesh` | keys, obfuscation, the reference value | Links of both types: the node's link interfaces with their obfuscation, keepalive, addresses, MTU and firewall mark; the node's annotations. | Links of type `wireguard`, the only type it serves: interfaces, peers with their keepalive, addresses, MTU. |
 | `routing.bgp` | | OSPFv3 and iBGP. | The same. |
