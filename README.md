@@ -234,11 +234,12 @@ one. `AwgConfig::secrets` gives the values an `awg` config holds. The feature `t
 
 ### `sliplib-tool`
 
-`Targets` gives every tool one command line: `slipmesh-<platform> apply --in <file>... [--node
-<node>]... [--user <user>] [--check] [--diff]`. Without `--node` the command takes every node of
-its platform (`Mesh::nodes_on`), a node named twice once, and `Targets::read_nodes` gives the
-configs of each. `--check` writes nothing; `--diff` prints what changes, and with `--check` what
-would.
+`Spec` names a tool's platform and its command, and whether it reaches a node over ssh;
+`command(cli, spec)` adds that command to `cli` (the tool's `clap::command!()`) as
+`slipmesh-<platform> <command> --in <file>... [--node <node>]... [--user <user>] [--check]
+[--diff]`, with `--user` only for a tool with ssh, and `targets` reads it back as `Targets`.
+Without `--node` the command takes every node of its platform (`Mesh::nodes_on`), a node named
+twice once. `--check` writes nothing; `--diff` prints what changes, and with `--check` what would.
 
 `Targets::ssh(node)` gives the `ssh::Ssh` that reaches a node as `ssh -o BatchMode=yes [-l
 <user>] -- <node> [<command>]`: `~/.ssh/config` gives the host name, port, key and user, `--user`
@@ -247,12 +248,15 @@ is no command, and gives back standard output. A failure carries the exit status
 outputs, but for status 255 or a signal, which end ssh itself: its standard output may then be
 data the node sent before it stopped.
 
-`main(cli, platform, converge)` is a tool's whole `main`: it sets up logging, adds the command
-`apply` with these flags to `cli` (the tool's `clap::command!()`) and parses it, reads the nodes
-the command takes and calls `converge` on each in turn. As soon as a node is done its diff is
-printed under a `<node>:` line when `--diff` is set and what changed is logged; the first error
-stops the run, is logged with every cause and gives the exit code 1. `print_diff` colours a diff's
-lines by their first character, for a tool that keeps a `main` of its own.
+A tool implements `Tool`: `prepare` once for the files as a whole, `plan` for a node, reading and
+computing everything its write needs and writing nothing, and `write` for a node. `run(targets,
+platform, tool)` reads the files and the nodes the command takes, then goes in two passes: every
+node planned, its diff printed under a `<node>:` line as soon as it is when `--diff` is set; then,
+but for `--check`, every node written in turn, and each node's counts logged once it is done. An
+error in the first pass writes nothing; one in the second stops it at that node. `finish` logs a
+failure with every cause and gives the exit code 1. `main(cli, spec, tool)` is a tool's whole
+`main`: logging, `command`, `run`, `finish`; a tool with a further subcommand of its own calls
+them itself. `print_diff` colours a diff's lines by their first character.
 `plan::diff(current, desired, key, unchanged)` plans one table: held rows matched by `key` are
 updated unless `unchanged` says so, the others removed, and what is missing added in the order of
 `desired`; a key desired twice takes its last value. The feature `test-support` adds
