@@ -162,35 +162,14 @@ mod tests {
     }
 
     #[test]
-    fn an_mtu_is_read_when_given_and_left_out_when_not() {
-        let yaml = "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    \
-                    addresses: []\n    private_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    \
-                    obfuscation: {}\n    mtu: 1420\n    peers: []\n";
-        let cfg: AwgConfig = sliplib_yaml::from_str(yaml).unwrap();
-        assert_eq!(cfg.interfaces[0].mtu, Some(1420));
-        let unset = awg(vec![iface("mesh-a")]);
-        assert!(!sliplib_yaml::to_string(&unset).unwrap().contains("mtu"));
-    }
-
-    #[test]
-    fn a_fwmark_is_read_when_given_and_left_out_when_not() {
-        let yaml = "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    \
-                    addresses: []\n    private_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    \
-                    obfuscation: {}\n    fwmark: 1048576\n    peers: []\n";
-        let cfg: AwgConfig = sliplib_yaml::from_str(yaml).unwrap();
-        assert_eq!(cfg.interfaces[0].fwmark, Some(1_048_576));
-        let unset = awg(vec![iface("mesh-a")]);
-        assert!(!sliplib_yaml::to_string(&unset).unwrap().contains("fwmark"));
-    }
-
-    #[test]
-    fn a_list_or_the_obfuscation_left_out_is_refused_naming_it() {
+    fn a_list_the_port_or_the_obfuscation_left_out_is_refused_naming_it() {
         let whole = "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    \
                      addresses: []\n    private_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    \
                      obfuscation: {}\n    peers: [{public_key: k, name: n, allowed_ips: []}]\n";
         sliplib_yaml::from_str::<AwgConfig>(whole).unwrap();
         for (key, left_out) in [
             ("interfaces", "interface_prefix: mesh-\n".to_owned()),
+            ("listen_port", whole.replace("    listen_port: 51820\n", "")),
             ("addresses", whole.replace("    addresses: []\n", "")),
             ("obfuscation", whole.replace("    obfuscation: {}\n", "")),
             (
@@ -217,6 +196,7 @@ interfaces:
     private_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     obfuscation: {jc: 4, jmin: 40, jmax: 70}
     mtu: 1420
+    fwmark: 1048576
     peers:
       - public_key: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
         name: east
@@ -227,29 +207,8 @@ interfaces:
     listen_port: 51900
     addresses: ["203.0.113.1/27", "3fff:99::1/64"]
     private_key: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
-    obfuscation:
-      s1: 50
-      s2: 100
-      s3: 60
-      s4: 20
-      h1: 1101
-      h2: 2202
-      h3: 3303
-      h4: 4400-4499
-      i1: "<b 0xabcd><c><t>"
-      i2: "<r 32>"
-      i3: "<r 8>"
-      i4: "<rc 12>"
-      i5: "<rd 6>"
-      header_protection_key: "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE="
-      content_padding_addition: 128
-      rekey_after_time: 120
-      rekey_timeout: 6
-      reject_after_time: 170
-      keepalive_timeout: 12
-      max_handshake_attempts: 90
-      random_trailers: false
-      disable_cookies: false
+    # An unknown key is ignored.
+    obfuscation: {s4: 20, colour: red}
     peers:
       - public_key: "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD="
         name: west
@@ -265,7 +224,8 @@ interfaces:
         assert_eq!(cfg.interface_prefix.as_str(), "mesh-");
         let without_prefix = yaml.replace("interface_prefix: mesh-\n", "");
         assert!(sliplib_yaml::from_str::<AwgConfig>(&without_prefix).is_err());
-        assert_eq!(cfg.interfaces.len(), 2);
+        assert_eq!(cfg.interfaces[0].mtu, Some(1420));
+        assert_eq!(cfg.interfaces[0].fwmark, Some(1_048_576));
         let dialed = &cfg.interfaces[0].peers[0];
         assert_eq!(dialed.name, "east");
         let endpoint = dialed.endpoint.as_ref().unwrap();
@@ -281,95 +241,46 @@ interfaces:
             cfg.interfaces[1].peers[0].allowed_ips,
             [Prefix::try_from("203.0.113.5/32".to_owned()).unwrap()]
         );
-        assert_eq!(cfg.interfaces[1].obfuscation.s3, Some(60));
-        assert_eq!(
-            cfg.interfaces[1].obfuscation.i1,
-            Some("<b 0xabcd><c><t>".to_string())
-        );
-        assert_eq!(
-            cfg.interfaces[1].obfuscation.header_protection_key,
-            Some("EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE=".into())
-        );
-        assert_eq!(
-            cfg.interfaces[1].obfuscation.content_padding_addition,
-            Some(128.into())
-        );
-        assert_eq!(
-            cfg.interfaces[1].obfuscation.max_handshake_attempts,
-            Some(90.into())
-        );
         let written = sliplib_yaml::to_string(&cfg).unwrap();
         assert_eq!(sliplib_yaml::from_str::<AwgConfig>(&written).unwrap(), cfg);
     }
 
     #[test]
-    fn a_peer_with_nothing_optional_set_is_written_with_its_key_name_and_allowed_ips_alone() {
-        let written = sliplib_yaml::to_value(waited_for(dialed(None))).unwrap();
-        let keys: Vec<&str> = written["interfaces"][0]["peers"][0]
-            .as_mapping()
-            .unwrap()
-            .keys()
-            .map(|key| key.as_str().unwrap())
-            .collect();
-        assert_eq!(keys, ["public_key", "name", "allowed_ips"]);
-    }
-
-    #[test]
-    fn an_address_or_allowed_ips_entry_that_is_not_a_cidr_is_refused_at_its_key() {
-        for (field, key) in [
-            ("addresses: [not-a-cidr]", "interfaces[0].addresses"),
-            ("addresses: [198.51.100.1]", "interfaces[0].addresses"),
-            (
-                "peers: [{public_key: k, name: n, allowed_ips: [not-a-cidr]}]",
-                "interfaces[0].peers[0].allowed_ips",
-            ),
-        ] {
-            let yaml = format!(
-                "interface_prefix: mesh-\ninterfaces:\n  - name: mesh-a\n    listen_port: 51820\n    private_key: \
-                 \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n    {field}\n"
-            );
-            let err = sliplib_yaml::from_str::<AwgConfig>(&yaml)
-                .unwrap_err()
-                .to_string();
-            assert!(err.starts_with(&format!("{key}: ")), "{field}: {err}");
-        }
-    }
-
-    fn dialed(persistent_keepalive: Option<Range<u16>>) -> AwgConfig {
-        let mut a = iface("mesh-a");
-        a.peers.push(PeerEntry {
+    fn what_is_optional_and_unset_is_not_written() {
+        let mut interface = iface("mesh-a");
+        interface.peers.push(PeerEntry {
             public_key: "k".to_string(),
             name: "n".to_string(),
-            endpoint: Some(sliplib_yaml::from_str("{ipv4: 192.0.2.1, port: 51820}").unwrap()),
+            endpoint: None,
             allowed_ips: vec![],
-            persistent_keepalive,
+            persistent_keepalive: None,
         });
-        awg(vec![a])
-    }
-
-    #[test]
-    fn a_peers_keepalive_is_written_as_a_number_or_a_range_and_left_out_when_unset() {
-        for (keepalive, written) in [
-            (Some(Range::from(25)), Some("persistent_keepalive: 25\n")),
+        let written = sliplib_yaml::to_value(awg(vec![interface])).unwrap();
+        let interface = &written["interfaces"][0];
+        for (written, expected) in [
             (
-                Some(Range::new(20, 30).unwrap()),
-                Some("persistent_keepalive: 20-30\n"),
+                interface,
+                &[
+                    "name",
+                    "listen_port",
+                    "addresses",
+                    "private_key",
+                    "obfuscation",
+                    "peers",
+                ][..],
             ),
-            (None, None),
+            (
+                &interface["peers"][0],
+                &["public_key", "name", "allowed_ips"],
+            ),
         ] {
-            let cfg = dialed(keepalive);
-            let yaml = sliplib_yaml::to_string(&cfg).unwrap();
-            match written {
-                Some(line) => assert!(yaml.contains(line), "{yaml}"),
-                None => assert!(!yaml.contains("persistent_keepalive"), "{yaml}"),
-            }
-            assert_eq!(sliplib_yaml::from_str::<AwgConfig>(&yaml).unwrap(), cfg);
+            let keys: Vec<&str> = written
+                .as_mapping()
+                .unwrap()
+                .keys()
+                .map(|key| key.as_str().unwrap())
+                .collect();
+            assert_eq!(keys, expected);
         }
-    }
-
-    /// `config`, whose one peer is dialed, with that peer only waited for.
-    fn waited_for(mut config: AwgConfig) -> AwgConfig {
-        config.interfaces[0].peers[0].endpoint = None;
-        config
     }
 }

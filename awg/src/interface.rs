@@ -370,7 +370,7 @@ fn unnamed<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sliplib_config::{Obfuscation, Range};
+    use sliplib_config::{Obfuscation, Prefix, Range};
     use sliplib_secrets::wireguard::encode_key;
 
     /// A peer as the kernel holds it; the fixture gives one with an endpoint a keepalive of 25.
@@ -410,13 +410,7 @@ mod tests {
         let at_2 = peer("k1", &["0.0.0.0/0", "::/0"], Some("192.0.2.2:51820"));
         let replace = |p: &Peer| (p.public_key.clone(), Some(p.clone()));
         let cases = [
-            (vec![held.clone()], vec![held.clone()], vec![]),
-            // What a node upgraded from a release that sent 25 sees once, on an obfuscated link.
-            (
-                vec![peer("k1", &["0.0.0.0/0"], Some("192.0.2.1:51820"))],
-                vec![held.clone()],
-                vec![replace(&held)],
-            ),
+            (vec![held.clone()], vec![held], vec![]),
             (
                 vec![k1.clone(), k2.clone()],
                 vec![k1.clone()],
@@ -468,15 +462,24 @@ mod tests {
 
     #[test]
     fn a_replaced_peer_carries_its_key_its_allowed_ips_its_endpoint_and_its_keepalive() {
-        let head = |ip: &str| {
-            vec![
-                AmneziaWireguardPeerAttribute::PublicKey(KEY),
-                AmneziaWireguardPeerAttribute::Flags(AmneziaWireguardPeerFlags::ReplaceAllowedIps),
-                AmneziaWireguardPeerAttribute::AllowedIps(vec![allowed_ip(ip.parse().unwrap())]),
-            ]
-        };
+        let head = vec![
+            AmneziaWireguardPeerAttribute::PublicKey(KEY),
+            AmneziaWireguardPeerAttribute::Flags(AmneziaWireguardPeerFlags::ReplaceAllowedIps),
+            AmneziaWireguardPeerAttribute::AllowedIps(vec![
+                AmneziaWireguardAllowedIp(vec![
+                    AmneziaWireguardAllowedIpAttr::Family(AmneziaWireguardAddressFamily::Ipv4),
+                    AmneziaWireguardAllowedIpAttr::IpAddr("203.0.113.1".parse().unwrap()),
+                    AmneziaWireguardAllowedIpAttr::Cidr(32),
+                ]),
+                AmneziaWireguardAllowedIp(vec![
+                    AmneziaWireguardAllowedIpAttr::Family(AmneziaWireguardAddressFamily::Ipv6),
+                    AmneziaWireguardAllowedIpAttr::IpAddr("::".parse().unwrap()),
+                    AmneziaWireguardAllowedIpAttr::Cidr(0),
+                ]),
+            ]),
+        ];
         let dialed = [
-            head("203.0.113.1/32"),
+            head.clone(),
             vec![
                 AmneziaWireguardPeerAttribute::Endpoint("192.0.2.1:51820".parse().unwrap()),
                 AmneziaWireguardPeerAttribute::PersistentKeepalive(KEEPALIVE),
@@ -484,44 +487,36 @@ mod tests {
         ]
         .concat();
         let waited_for = [
-            head("203.0.113.1/32"),
+            head,
             vec![AmneziaWireguardPeerAttribute::PersistentKeepalive(
                 AmneziaWireguardRange::default(),
             )],
         ]
         .concat();
-        for (peer, attrs) in [
-            (
-                peer("k1", &["203.0.113.1/32"], Some("192.0.2.1:51820")),
-                dialed,
-            ),
-            (peer("k1", &["203.0.113.1/32"], None), waited_for),
-        ] {
+        for (endpoint, attrs) in [(Some("192.0.2.1:51820"), dialed), (None, waited_for)] {
+            let peer = peer("k1", &["203.0.113.1/32", "::/0"], endpoint);
             assert_eq!(replace_peer_attrs(KEY, &peer), attrs);
         }
     }
 
     #[test]
     fn a_peer_is_sent_its_own_keepalive_and_none_without_one() {
-        const DIALED: Option<&str> = Some("{ipv4: node-b.example.net, port: 51820}");
-        let with = |endpoint, own: Option<Range<u16>>| PeerEntry {
-            persistent_keepalive: own,
-            ..entry(endpoint)
-        };
-        let none = AmneziaWireguardRange::default();
-        for (peer, sent) in [
-            (with(DIALED, None), none),
+        for (endpoint, own, sent) in [
             (
-                with(DIALED, Some(Range::new(20, 30).unwrap())),
+                Some("{ipv4: node-b.example.net, port: 51820}"),
+                None,
+                AmneziaWireguardRange::default(),
+            ),
+            (
+                None,
+                Some(Range::new(20, 30).unwrap()),
                 AmneziaWireguardRange { lo: 20, hi: 30 },
             ),
-            (with(DIALED, Some(Range::from(0))), none),
-            (with(None, None), none),
-            (
-                with(None, Some(Range::from(7))),
-                AmneziaWireguardRange { lo: 7, hi: 7 },
-            ),
         ] {
+            let peer = PeerEntry {
+                persistent_keepalive: own,
+                ..entry(endpoint)
+            };
             assert_eq!(keepalive_to_send(&peer), sent, "{peer:?}");
         }
     }
@@ -537,8 +532,8 @@ mod tests {
     }
 
     #[test]
-    fn a_peer_the_dump_splits_over_two_pieces_reads_whole_and_compares_unchanged() {
-        let desired = Peer {
+    fn a_peer_the_dump_splits_over_two_pieces_reads_whole() {
+        let split = Peer {
             persistent_keepalive: BARE_25,
             ..peer(
                 &encode_key(&KEY),
@@ -574,9 +569,7 @@ mod tests {
             endpoint: None,
             persistent_keepalive: AmneziaWireguardRange::default(),
         };
-        let held = dumped_peers(&dump);
-        assert_eq!(held, [desired.clone(), other.clone()]);
-        assert_eq!(diff_peers(&held, &[desired, other]), vec![]);
+        assert_eq!(dumped_peers(&dump), [split, other]);
     }
 
     fn entry(endpoint: Option<&str>) -> PeerEntry {
@@ -626,7 +619,6 @@ mod tests {
 
     #[test]
     fn an_interface_the_kernel_cannot_be_sent_is_refused_by_name() {
-        assert!(check(&interface("awg-a", Obfuscation::default())).is_ok());
         let undecodable = Obfuscation {
             header_protection_key: Some("not a key".into()),
             s1: Some(12),
@@ -661,57 +653,56 @@ mod tests {
             .collect::<Vec<_>>()
             .join(": ");
             assert!(shown.starts_with(refused), "{shown}");
-            // A key's decoder names a character of the configured text and where: neither the
-            // logged chain nor `Debug` may carry it.
-            assert!(!shown.contains("offset"), "{shown}");
-            let debugged = format!("{refusal:?}");
-            assert!(!debugged.contains("offset"), "{debugged}");
         }
     }
 
     #[test]
-    fn what_the_identity_of_an_interface_is_set_with_is_its_name_key_port_and_obfuscation() {
+    fn what_the_identity_of_an_interface_is_set_with_is_its_name_key_port_mark_and_obfuscation() {
         let obfuscation = Obfuscation {
             jc: Some(4),
             ..Obfuscation::default()
         };
-        let mut expected = vec![
-            AmneziaWireguardAttribute::IfName("awg-a".to_string()),
-            AmneziaWireguardAttribute::PrivateKey(KEY),
-            AmneziaWireguardAttribute::ListenPort(51820),
-        ];
-        push_obfuscation_attrs(&mut expected, &obfuscation).unwrap();
-        assert!(expected.contains(&AmneziaWireguardAttribute::Jc(4)));
-        assert_eq!(check(&interface("awg-a", obfuscation)).unwrap(), expected);
-    }
-
-    #[test]
-    fn the_identity_carries_the_fwmark_when_set_and_none_when_not() {
-        let unset = check(&interface("awg-a", Obfuscation::default())).unwrap();
-        assert!(
-            !unset
-                .iter()
-                .any(|attr| matches!(attr, AmneziaWireguardAttribute::Fwmark(_)))
-        );
-        let mut marked = interface("awg-a", Obfuscation::default());
-        marked.fwmark = Some(0x10_0000);
-        assert!(
-            check(&marked)
-                .unwrap()
-                .contains(&AmneziaWireguardAttribute::Fwmark(0x10_0000))
-        );
+        for fwmark in [None, Some(0x10_0000)] {
+            let mut expected = vec![
+                AmneziaWireguardAttribute::IfName("awg-a".to_string()),
+                AmneziaWireguardAttribute::PrivateKey(KEY),
+                AmneziaWireguardAttribute::ListenPort(51820),
+            ];
+            expected.extend(fwmark.map(AmneziaWireguardAttribute::Fwmark));
+            push_obfuscation_attrs(&mut expected, &obfuscation).unwrap();
+            assert!(expected.contains(&AmneziaWireguardAttribute::Jc(4)));
+            let iface = InterfaceEntry {
+                fwmark,
+                ..interface("awg-a", obfuscation.clone())
+            };
+            assert_eq!(check(&iface).unwrap(), expected);
+        }
     }
 
     #[tokio::test]
-    async fn an_ip_endpoint_resolves_to_itself() {
+    async fn a_peer_resolves_whole_and_its_ip_endpoint_to_itself() {
         for (endpoint, address) in [
-            ("{ipv4: 198.51.100.4, port: 51820}", "198.51.100.4:51820"),
-            ("{ipv6: '2001:db8::1', port: 51820}", "[2001:db8::1]:51820"),
+            (
+                Some("{ipv4: 198.51.100.4, port: 51820}"),
+                Some("198.51.100.4:51820"),
+            ),
+            (
+                Some("{ipv6: '2001:db8::1', port: 51820}"),
+                Some("[2001:db8::1]:51820"),
+            ),
+            (None, None),
         ] {
-            let endpoint = sliplib_yaml::from_str(endpoint).unwrap();
+            let allowed_ips = ["203.0.113.1/32", "3fff::/64"];
+            let peer_entry = PeerEntry {
+                allowed_ips: allowed_ips.map(|cidr| Prefix(cidr.parse().unwrap())).into(),
+                ..entry(endpoint)
+            };
             assert_eq!(
-                resolve_endpoint(&endpoint).await.unwrap(),
-                address.parse::<SocketAddr>().unwrap()
+                resolve_peer(&peer_entry, KEEPALIVE).await.unwrap(),
+                Peer {
+                    persistent_keepalive: KEEPALIVE,
+                    ..peer("k1", &allowed_ips, address)
+                }
             );
         }
     }

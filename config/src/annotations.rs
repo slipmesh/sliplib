@@ -23,10 +23,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_class_names_its_own_protocol_annotation() {
+    fn a_class_names_its_own_protocol_and_table_annotations() {
         assert_eq!(
             route_proto_id("egress"),
             "slipmesh.net/route_proto_id.egress"
         );
+        assert_eq!(route_table("egress"), "slipmesh.net/route_table.egress");
     }
 }

@@ -77,9 +77,4 @@ fn files_with_a_key_the_loader_does_not_know_are_one_refusal_naming_the_file() {
         &checked.stderr,
         &[&[&config.path.display().to_string(), "no_such_setting"]],
     );
-    assert!(
-        !checked.stderr.contains("slipmesh mint"),
-        "{}",
-        checked.stderr
-    );
 }

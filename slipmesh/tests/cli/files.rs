@@ -138,21 +138,8 @@ fn a_change_to_a_value_set_in_another_file_is_refused_naming_that_file() {
     );
     assert_eq!(
         (dir.text("mesh.yaml"), dir.text("secrets.yaml")),
-        (mesh.clone(), secrets.clone())
+        (mesh, secrets)
     );
-
-    let ran = dir.run(&[
-        "rekey",
-        "--node",
-        "node-a",
-        "--in",
-        "mesh.yaml",
-        "--edit",
-        "secrets.yaml",
-    ]);
-    assert_eq!(ran.code, Some(0), "{}", ran.stderr);
-    assert_eq!(dir.text("mesh.yaml"), mesh);
-    assert_ne!(dir.text("secrets.yaml"), secrets);
 }
 
 #[test]
@@ -178,7 +165,7 @@ fn fmt_rewrites_each_file_alone_and_none_where_one_is_refused() {
         (secrets.clone(), groups.to_owned())
     );
 
-    let ran = dir.run(&["fmt", "secrets.yaml", "./secrets.yaml", "groups.yaml"]);
+    let ran = dir.run(&["fmt", "secrets.yaml", "groups.yaml"]);
     assert_eq!(ran.code, Some(0), "{}", ran.stderr);
     assert_eq!(ran.stdout.lines().count(), 2, "{}", ran.stdout);
     for (name, before) in [("secrets.yaml", secrets.as_str()), ("groups.yaml", groups)] {
@@ -224,7 +211,7 @@ fn a_write_another_file_takes_away_is_refused_naming_that_file() {
 }
 
 #[test]
-fn a_null_inside_a_links_block_is_written_over_from_a_file_laid_after_it_alone() {
+fn a_null_inside_a_links_block_is_written_over_from_a_file_laid_after_it() {
     let nulled = MESH.replace(
         "      amneziawg:\n        port: 51830\n",
         "      amneziawg:\n        port: 51830\n        obfuscation: {jc: null}\n",
@@ -237,37 +224,30 @@ fn a_null_inside_a_links_block_is_written_over_from_a_file_laid_after_it_alone()
         panic!("{}", dir.text("z-secrets.yaml"));
     };
     assert!(secrets["mesh"]["links"]["a-b"]["amneziawg"]["obfuscation"]["jc"].is_number());
-
-    let ran = dir.run(&["mint", "--in", "mesh.yaml", "--edit", "a-secrets.yaml"]);
-    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
-    assert!(
-        ran.stderr.contains("mesh.yaml")
-            && ran
-                .stderr
-                .contains("mesh.links.a-b.amneziawg.obfuscation.jc"),
-        "{}",
-        ran.stderr
-    );
-    assert!(!dir.path("a-secrets.yaml").exists());
 }
 
 #[test]
-fn a_write_that_would_move_the_nodes_is_refused() {
-    let dir = Dir::holding(&[("mesh.yaml", MESH)]);
-    let ran = dir.run(&[
-        "rekey",
-        "--node",
-        "node-b",
-        "--in",
-        "mesh.yaml",
-        "--edit",
-        "keys.yaml",
-    ]);
-    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
-    assert!(
-        ran.stderr.contains("keys.yaml") && ran.stderr.contains("change their order"),
-        "{}",
-        ran.stderr
+fn a_write_that_would_move_the_nodes_or_the_links_is_refused() {
+    // Only `a-c` is left to mint for; every node lacks its key, so the nodes keep their order.
+    let a_b_minted = MESH.replace(
+        "        port: 51830\n",
+        "        port: 51830\n        obfuscation: {jc: 4, jmin: 40, jmax: 400, s1: 64, s2: 48, \
+         h1: 1101, h2: 2202, h3: 3303, h4: 4404}\n",
     );
-    assert!(!dir.path("keys.yaml").exists());
+    assert_ne!(a_b_minted, MESH);
+    for (mesh, command) in [
+        (MESH, &["rekey", "--node", "node-b"][..]),
+        (&a_b_minted, &["mint"]),
+    ] {
+        let dir = Dir::holding(&[("mesh.yaml", mesh)]);
+        let files = ["--in", "mesh.yaml", "--edit", "keys.yaml"];
+        let ran = dir.run(&[command, &files].concat());
+        assert_eq!(ran.code, Some(1), "{command:?}: {}", ran.stdout);
+        assert!(
+            ran.stderr.contains("keys.yaml") && ran.stderr.contains("change their order"),
+            "{command:?}: {}",
+            ran.stderr
+        );
+        assert!(!dir.path("keys.yaml").exists(), "{command:?}");
+    }
 }

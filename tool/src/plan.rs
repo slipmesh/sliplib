@@ -73,6 +73,7 @@ mod tests {
         }
     }
 
+    /// A desired 0 leaves the held value as it is.
     fn plan(
         current: &[Held<(&'static str, u8)>],
         desired: &[(&'static str, u8)],
@@ -81,7 +82,7 @@ mod tests {
             current,
             desired,
             |(name, _)| *name,
-            |held, want| held == want,
+            |held, want| want.1 == 0 || held == want,
         )
     }
 
@@ -91,18 +92,19 @@ mod tests {
             held("*1", ("kept", 1)),
             held("*2", ("changed", 1)),
             held("*3", ("gone", 1)),
+            held("*4", ("unset", 1)),
         ];
-        let result = plan(&current, &[("kept", 1), ("changed", 2), ("new", 1)]);
         assert_eq!(
-            result,
+            plan(
+                &current,
+                &[("kept", 1), ("changed", 2), ("unset", 0), ("new", 1)]
+            ),
             Plan {
                 add: vec![("new", 1)],
                 update: vec![("*2".to_owned(), ("changed", 2))],
                 remove: vec!["*3".to_owned()],
             }
         );
-        assert!(!result.is_empty());
-        assert!(plan(&current[..1], &[("kept", 1)]).is_empty());
     }
 
     #[test]

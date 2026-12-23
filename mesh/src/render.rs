@@ -353,38 +353,25 @@ mod tests {
     }
 
     #[test]
-    fn a_node_peers_over_bgp_with_every_other_node_at_its_ipv6_loopback() {
-        let network = example("{}");
-        let peers = super::bgp_peers_for(&network, "node-b");
-        let peers: Vec<(&str, String)> = peers
-            .iter()
-            .map(|peer| (peer.name.as_str(), peer.address.to_string()))
-            .collect();
-        assert_eq!(
-            peers,
-            [
-                ("node-a", "3fff:0:0:1::1".to_owned()),
-                ("node-c", "3fff:0:0:1::3".to_owned()),
-                ("router1", "3fff:0:0:1::4".to_owned()),
-            ]
-        );
-    }
-
-    #[test]
     fn a_node_peers_by_its_sessions_and_tells_which_peers_are_its_own_clients() {
         let network =
             example("{routing: {bgp: {sessions: {one: {reflectors: [node-a], clients: [all]}}}}}");
+        let loopback = |id| Ipv6Addr::new(0x3fff, 0, 0, 1, 0, 0, 0, id);
         for (node, peers) in [
             (
                 "node-a",
-                &[("node-b", true), ("node-c", true), ("router1", true)][..],
+                &[
+                    ("node-b", loopback(2), true),
+                    ("node-c", loopback(3), true),
+                    ("router1", loopback(4), true),
+                ][..],
             ),
-            ("node-b", &[("node-a", false)]),
+            ("node-b", &[("node-a", loopback(1), false)]),
         ] {
             let entries = super::bgp_peers_for(&network, node);
-            let held: Vec<(&str, bool)> = entries
+            let held: Vec<(&str, Ipv6Addr, bool)> = entries
                 .iter()
-                .map(|peer| (peer.name.as_str(), peer.rr_client))
+                .map(|peer| (peer.name.as_str(), peer.address, peer.rr_client))
                 .collect();
             assert_eq!(held, peers, "{node}");
         }
@@ -472,20 +459,6 @@ mod tests {
     }
 
     #[test]
-    fn a_nodes_configs_are_its_rendered_awg_and_router_configs() {
-        let network = example("{}");
-        let configs = super::node_configs(&network, "node-a").unwrap();
-        assert_eq!(
-            configs.awg,
-            super::render_awg_config(&network, "node-a", network.node("node-a").unwrap()).unwrap()
-        );
-        assert_eq!(
-            configs.router,
-            super::render_router_config(&network, "node-a", network.node("node-a").unwrap())
-        );
-    }
-
-    #[test]
     fn a_node_whose_own_key_or_a_peers_is_not_written_is_refused_for_a_missing_secret() {
         let network = example("{nodes: {node-b: {wireguard: null}}}");
         for node in ["node-b", "node-a"] {
@@ -505,40 +478,32 @@ mod tests {
     }
 
     #[test]
-    fn a_key_that_does_not_decode_refuses_its_node_and_its_peers_and_no_secret_cures_it() {
-        let network = example("{nodes: {node-b: {wireguard: {private_key: not a key}}}}");
-        for node in ["node-b", "node-a"] {
-            assert_not_a_key(configs_of(&network, node).unwrap_err(), "node-b");
+    fn a_key_that_does_not_decode_refuses_its_node_on_a_link_or_none_and_its_peers() {
+        let network = example(
+            "{nodes: {node-b: {wireguard: {private_key: not a key}}, \
+             node-d: {platform: talos, node_id: 0.0.0.5, underlay: {wan: {}}, \
+             wireguard: {private_key: not a key}}}}",
+        );
+        let cause = sliplib_secrets::wireguard::decode_key("not a key").unwrap_err();
+        for (node, owner) in [
+            ("node-b", "node-b"),
+            ("node-a", "node-b"),
+            ("node-d", "node-d"),
+        ] {
+            let refusal = configs_of(&network, node).unwrap_err();
+            assert!(
+                matches!(&refusal, Error::RenderingAwg { source: RenderError::Key { node, .. }, .. }
+                    if node == owner),
+                "{node}: {refusal:?}"
+            );
+            let chain = format!("{:#}", anyhow::Error::new(refusal));
+            assert!(chain.contains(&cause.to_string()), "{node}: {chain}");
         }
         configs_of(&network, "node-c").unwrap();
     }
 
-    /// `owner`'s key does not decode, and no secret cures it.
-    fn assert_not_a_key(refusal: Error, owner: &str) {
-        assert!(
-            matches!(&refusal, Error::RenderingAwg { source: RenderError::Key { node, .. }, .. }
-                if node == owner),
-            "{refusal:?}"
-        );
-        assert!(missing_secret(&refusal).is_none(), "{refusal:?}");
-        let cause = sliplib_secrets::wireguard::decode_key("not a key").unwrap_err();
-        let chain = format!("{:#}", anyhow::Error::new(refusal));
-        assert!(chain.contains(&cause.to_string()), "{chain}");
-    }
-
-    // Every node's own key is decoded, whether or not a link uses it.
     #[test]
-    fn a_key_that_does_not_decode_refuses_a_node_on_no_link_too() {
-        let network = example(
-            "{nodes: {node-d: {platform: talos, node_id: 0.0.0.5, underlay: {wan: {}}, \
-             wireguard: {private_key: not a key}}}}",
-        );
-        assert_not_a_key(configs_of(&network, "node-d").unwrap_err(), "node-d");
-        configs_of(&network, "node-a").unwrap();
-    }
-
-    #[test]
-    fn an_obfuscation_the_kernel_module_refuses_refuses_both_ends_and_no_secret_cures_it() {
+    fn an_obfuscation_the_kernel_module_refuses_refuses_both_ends() {
         let network = example("{mesh: {links: {a-b: {amneziawg: {obfuscation: {h2: 1101}}}}}}");
         for (node, interface) in [("node-a", "mesh-node-b"), ("node-b", "mesh-node-a")] {
             let refusal = configs_of(&network, node).unwrap_err();
@@ -547,7 +512,6 @@ mod tests {
                     if refused == node && on == interface),
                 "{node}: {refusal:?}"
             );
-            assert!(missing_secret(&refusal).is_none(), "{node}");
         }
     }
 
@@ -616,12 +580,7 @@ mod tests {
     #[test]
     fn every_link_carries_the_uplink_mark_of_the_network_and_none_without_one() {
         let marked = example("{}");
-        for (node, peer) in [
-            ("node-a", "node-b"),
-            ("node-b", "node-a"),
-            ("node-a", "router1"),
-            ("node-c", "node-a"),
-        ] {
+        for (node, peer) in [("node-a", "router1"), ("node-c", "node-a")] {
             assert_eq!(
                 mesh_interface(&marked, node, peer).fwmark,
                 Some(0x10_0000),
@@ -634,41 +593,22 @@ mod tests {
 
     #[test]
     fn a_dialed_peer_gets_the_keepalive_of_its_link_and_one_nobody_dials_none() {
-        let network = example("{}");
-        // `node-c` dials `node-a`; nobody dials `node-c`, which has no endpoint.
-        assert_eq!(
-            peer_keepalive(&network, "node-c", "node-a"),
-            Some(Range::new(15, 20).unwrap())
-        );
-        assert_eq!(peer_keepalive(&network, "node-a", "node-c"), None);
-    }
-
-    #[test]
-    fn a_dialed_peer_on_a_link_that_sets_none_gets_the_default_of_its_type() {
-        let network = example("{}");
-        assert_eq!(
-            peer_keepalive(&network, "node-a", "node-b"),
-            Some(OBFUSCATED_KEEPALIVE)
-        );
-        assert_eq!(
-            peer_keepalive(&network, "node-a", "router1"),
-            Some(PLAIN_KEEPALIVE)
-        );
-    }
-
-    #[test]
-    fn a_keepalive_set_on_a_type_is_written_as_set() {
-        let of_their_own = example(
-            "{mesh: {wireguard: {persistent_keepalive: 10}, amneziawg: {persistent_keepalive: 25}}}",
-        );
-        assert_eq!(
-            peer_keepalive(&of_their_own, "node-a", "router1"),
-            Some(Range::from(10))
-        );
-        assert_eq!(
-            peer_keepalive(&of_their_own, "node-a", "node-b"),
-            Some(Range::from(25))
-        );
+        let ten_on_wireguard = "{mesh: {wireguard: {persistent_keepalive: 10}}}";
+        for (overlay, node, peer, keepalive) in [
+            // `node-c` dials `node-a`; nobody dials `node-c`, which has no endpoint.
+            ("{}", "node-c", "node-a", Some("15-20")),
+            ("{}", "node-a", "node-c", None),
+            // The defaults of the two types.
+            ("{}", "node-a", "node-b", Some("20-30")),
+            ("{}", "node-a", "router1", Some("25")),
+            (ten_on_wireguard, "node-a", "router1", Some("10")),
+        ] {
+            assert_eq!(
+                peer_keepalive(&example(overlay), node, peer),
+                keepalive.map(|range| range.parse().unwrap()),
+                "{node} to {peer} of {overlay}"
+            );
+        }
     }
 
     fn refused(network: &Mesh<'_>, node: &str) -> crate::render::Error {
@@ -724,31 +664,12 @@ mod tests {
     fn an_amneziawg_interface_carries_what_the_daemon_sends_for_a_value_the_file_leaves_unset() {
         let network = example(
             "{mesh: {amneziawg: {obfuscation: {s3: null, s4: null, i1: null, i2: null, i3: null, \
-             i4: null, i5: null, random_trailers: null, disable_cookies: null}}, links: {a-b: {amneziawg: \
-             {obfuscation: {header_protection_key: null}}}}}}",
+             i4: null, i5: null}}, links: {a-b: {amneziawg: {obfuscation: \
+             {header_protection_key: null}}}}}}",
         );
         let obfuscation = mesh_interface(&network, "node-a", "node-b").obfuscation;
-        let zero = Some(Range::from(0));
         assert_eq!((obfuscation.s3, obfuscation.s4), (Some(0), Some(0)));
-        for (name, value) in [
-            (
-                "content_padding_addition",
-                obfuscation.content_padding_addition,
-            ),
-            ("rekey_after_time", obfuscation.rekey_after_time),
-            ("rekey_timeout", obfuscation.rekey_timeout),
-            ("reject_after_time", obfuscation.reject_after_time),
-            ("keepalive_timeout", obfuscation.keepalive_timeout),
-            ("max_handshake_attempts", obfuscation.max_handshake_attempts),
-        ] {
-            assert_eq!(value, zero, "{name}");
-        }
-        assert_eq!(
-            (obfuscation.random_trailers, obfuscation.disable_cookies),
-            (Some(false), Some(false))
-        );
         // Written only when set.
-        assert_eq!(obfuscation.header_protection_key, None);
         let Obfuscation {
             i1, i2, i3, i4, i5, ..
         } = obfuscation;
@@ -756,13 +677,9 @@ mod tests {
     }
 
     #[test]
-    fn a_wireguard_interface_carries_no_obfuscation_and_keeps_the_plain_keepalive() {
+    fn a_wireguard_interface_carries_no_obfuscation() {
         let interface = mesh_interface(&example("{}"), "node-a", "router1");
         assert_eq!(interface.obfuscation, Obfuscation::default());
-        assert_eq!(
-            interface.peers[0].persistent_keepalive,
-            Some(PLAIN_KEEPALIVE)
-        );
     }
 
     #[test]
@@ -780,21 +697,6 @@ mod tests {
                 "{overlay}: {refusal:?}"
             );
         }
-    }
-
-    #[test]
-    fn every_link_has_a_bfd_session_where_the_block_is_and_none_without_it() {
-        let with = configs_of(&example("{}"), "node-a").unwrap();
-        assert_eq!(
-            with.router.bfd,
-            Some(BfdSettings {
-                min_rx_ms: 300.try_into().unwrap(),
-                min_tx_ms: 300.try_into().unwrap(),
-                multiplier: 5.try_into().unwrap()
-            })
-        );
-        let without = configs_of(&example("{routing: {bfd: null}}"), "node-a").unwrap();
-        assert_eq!(without.router.bfd, None);
     }
 
     #[test]
@@ -839,6 +741,10 @@ mod tests {
                 multiplier: 5.try_into().unwrap()
             })
         );
+        let without_bfd = example("{routing: {bfd: null}}");
+        assert_eq!(configs_of(&without_bfd, "node-a").unwrap().router.bfd, None);
+        let ospf = router.ospf;
+        assert_eq!((ospf.hello_s, ospf.dead_s, ospf.cost), (10, 40, 10));
         for (node, direct, learn, announce) in [
             (
                 "node-a",

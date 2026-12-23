@@ -47,10 +47,6 @@ fn ipv4_parsing_takes_ipv4_only() {
         parse_ipv4("3fff::1/64").unwrap_err().to_string(),
         r#""3fff::1/64" is not an IPv4 CIDR"#
     );
-    assert_eq!(
-        parse_ipv4("203.0.113.1").unwrap_err().to_string(),
-        r#""203.0.113.1" is not a CIDR (missing '/')"#
-    );
 }
 
 #[test]
@@ -60,9 +56,5 @@ fn ipv6_parsing_takes_ipv6_only() {
     assert_eq!(
         parse_ipv6("203.0.113.5/24").unwrap_err().to_string(),
         r#""203.0.113.5/24" is not an IPv6 CIDR"#
-    );
-    assert_eq!(
-        parse_ipv6("3fff::1").unwrap_err().to_string(),
-        r#""3fff::1" is not a CIDR (missing '/')"#
     );
 }

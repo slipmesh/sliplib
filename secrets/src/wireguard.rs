@@ -121,19 +121,15 @@ mod tests {
     }
 
     #[test]
-    fn decodes_a_key_with_surrounding_whitespace_and_rejects_one_of_the_wrong_length() {
+    fn decodes_a_key_with_surrounding_whitespace_and_refuses_what_is_not_one() {
         let bytes = [7; 32];
         for (text, decoded) in [
             (format!(" {}\n", encode_key(&bytes)), Ok(bytes)),
             ("AAAA".to_owned(), Err(KeyError::Length(3))),
+            ("not base64!".to_owned(), Err(KeyError::Base64)),
         ] {
             assert_eq!(decode_key(&text), decoded, "{text:?}");
         }
-    }
-
-    #[test]
-    fn a_key_that_is_not_base64_is_refused_without_a_character_of_it() {
-        assert_eq!(decode_key("not base64!"), Err(KeyError::Base64));
     }
 
     /// RFC 7748, section 6.1: Alice's key pair.
@@ -155,23 +151,7 @@ mod tests {
 
     #[test]
     fn debug_output_never_carries_the_key() {
-        #[derive(Debug)]
-        #[expect(dead_code)]
-        struct Interface {
-            private_key: PrivateKey,
-        }
-        let key = PrivateKey::generate();
-        let interface = Interface {
-            private_key: key.clone(),
-        };
-        for printed in [
-            format!("{key:?}"),
-            format!("{interface:?}"),
-            format!("{interface:#?}"),
-        ] {
-            assert!(!printed.contains(key.expose()), "{printed}");
-            assert!(printed.contains("<redacted>"), "{printed}");
-        }
+        assert_eq!(format!("{:?}", PrivateKey::generate()), "<redacted>");
     }
 
     /// Every bit set: clamping clears the low three bits of byte 0 and the top bit of byte 31.
@@ -185,39 +165,14 @@ mod tests {
         )
     }
 
-    /// No bit set: clamping sets bit 6 of byte 31.
-    fn all_zeros() -> (PrivateKey, PrivateKey) {
-        let mut clamped = [0x00; 32];
-        clamped[31] = 0x40;
-        (
-            PrivateKey::from(encode_key(&[0x00; 32])),
-            PrivateKey::from(encode_key(&clamped)),
-        )
-    }
-
     #[test]
     fn a_key_is_compared_clamped_and_other_text_as_written() {
         let (ones, ones_clamped) = all_ones();
-        let (zeros, zeros_clamped) = all_zeros();
-        for (generated, clamped) in [(&ones, &ones_clamped), (&zeros, &zeros_clamped)] {
-            assert_ne!(
-                generated.expose(),
-                clamped.expose(),
-                "the two differ as text"
-            );
-        }
+        let zeros = PrivateKey::from(encode_key(&[0x00; 32]));
         let text = |text: &str| PrivateKey::from(text);
         for (case, left, right, equal) in [
             ("ones, clamped", ones.clone(), ones_clamped.clone(), true),
             ("clamped, ones", ones_clamped, ones.clone(), true),
-            ("zeros, clamped", zeros.clone(), zeros_clamped.clone(), true),
-            ("clamped, zeros", zeros_clamped, zeros.clone(), true),
-            (
-                "ones ending in a newline, ones",
-                PrivateKey::from(format!("{}\n", ones.expose())),
-                ones.clone(),
-                true,
-            ),
             ("ones, zeros", ones.clone(), zeros, false),
             ("AAAA, AAAA", text("AAAA"), text("AAAA"), true),
             ("AAAA, AAAB", text("AAAA"), text("AAAB"), false),

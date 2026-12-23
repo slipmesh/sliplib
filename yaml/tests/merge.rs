@@ -24,6 +24,7 @@ fn mappings_merge_key_by_key_and_anything_else_is_replaced() {
         // RFC 7396: a sequence is replaced, not concatenated.
         ("list: [x, y]", "list: [z]", "list: [z]"),
         ("a: 1", "a: {b: 2, c: null}", "a: {b: 2}"),
+        ("a: {b: 2}", "a: 1", "a: 1"),
     ] {
         assert_eq!(
             merge(yaml(base), &yaml(overlay)),
@@ -47,9 +48,4 @@ fn the_base_key_order_is_kept_with_new_keys_appended_and_a_null_taking_its_key_o
         let merged = merge(yaml(base), &yaml(overlay));
         assert_eq!(keys(&merged), order, "{overlay:?} over {base:?}");
     }
-}
-
-#[test]
-fn a_scalar_over_a_mapping_replaces_it() {
-    assert_eq!(merge(yaml("a: {b: 2}"), &yaml("a: 1")), yaml("a: 1"));
 }

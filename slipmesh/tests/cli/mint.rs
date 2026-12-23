@@ -2,18 +2,23 @@ use crate::common::{Config, MESH, edited, mint, minted};
 
 #[cfg(unix)]
 #[test]
-fn mint_through_a_symlink_writes_into_its_target_and_keeps_the_link() {
+fn fmt_and_mint_through_a_symlink_write_into_its_target_and_keep_the_link() {
     let config = Config::holding(MESH);
     let target = config.path.with_file_name("target.yaml");
     std::fs::rename(&config.path, &target).unwrap();
     std::os::unix::fs::symlink(&target, &config.path).unwrap();
-    mint(&config);
-    assert!(
+    let is_link = || {
         std::fs::symlink_metadata(&config.path)
             .unwrap()
             .file_type()
             .is_symlink()
-    );
+    };
+    let ran = config.run(&["fmt"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+    assert!(is_link());
+    assert_ne!(std::fs::read_to_string(&target).unwrap(), MESH);
+    mint(&config);
+    assert!(is_link());
     assert!(
         std::fs::read_to_string(&target)
             .unwrap()

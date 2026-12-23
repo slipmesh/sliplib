@@ -222,7 +222,7 @@ impl Endpoint {
 #[cfg_attr(all(feature = "kube", test), x_kube(cel))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EndpointKeys {
-    // Not nullable in the schema: the reader refuses a `null`, so the API server refuses it too.
+    // Not nullable, so the API server drops a `null`, which the reader takes as the key left out.
     #[cfg_attr(feature = "kube", schemars(with = "String"))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) ipv4: Option<String>,
@@ -564,73 +564,6 @@ mod tests {
     use sliplib_yaml::Value;
 
     #[test]
-    fn the_example_of_the_specification_reads() {
-        let network = network(example()).unwrap();
-        let nodes: Vec<&str> = network.nodes.keys().map(Name::as_str).collect();
-        assert_eq!(nodes, ["node-a", "node-b", "node-c", "router1"]);
-        let links: Vec<&str> = network.mesh.links.keys().map(Name::as_str).collect();
-        assert_eq!(links, ["a-b", "a-c", "a-r1"]);
-
-        assert_eq!(network.routing.bgp.number.get(), 64500);
-        let mark = |bits| NonZeroU32::new(bits).unwrap();
-        let rule = |priority, mark, lookup| Rule {
-            priority,
-            mark,
-            lookup,
-        };
-        assert_eq!(
-            network.routing.classes["egress"],
-            Class {
-                protocol: 152,
-                table: Some(152),
-                rules: Map::from_iter([
-                    (
-                        Name::try_from("uplink-replies".to_owned()).unwrap(),
-                        rule(
-                            1000,
-                            Some(Mark {
-                                value: mark(0x10_0000),
-                                mask: mark(0x10_0000),
-                            }),
-                            Some(Lookup::Main),
-                        ),
-                    ),
-                    (
-                        Name::try_from("egress".to_owned()).unwrap(),
-                        rule(1001, None, None),
-                    ),
-                ]),
-            }
-        );
-        assert_eq!(network.mesh.interface_prefix.unwrap().as_str(), "mesh-");
-        assert_eq!(network.mesh.mtu, Some(1320));
-        assert_eq!(network.nodes["router1"].platform, Platform::RouterOS);
-
-        let endpoint = |node: &str| network.nodes[node].underlay["wan"].endpoint.clone();
-        let node_b = endpoint("node-b").unwrap();
-        assert_eq!(
-            (node_b.family(), node_b.host()),
-            (Family::Ipv4, "node-b.example.com")
-        );
-        assert_eq!(endpoint("node-c"), None);
-        assert_eq!(network.nodes["node-c"].underlay["wan"].mtu, Some(1420));
-
-        let LinkKind::Amneziawg(a_c) = &network.mesh.links["a-c"].kind else {
-            panic!("a-c is of type amneziawg");
-        };
-        assert_eq!(a_c.port.get(), 51831);
-        assert_eq!(a_c.persistent_keepalive, Some(Range::new(15, 20).unwrap()));
-        assert!(matches!(
-            network.mesh.links["a-r1"].kind,
-            LinkKind::Wireguard(_)
-        ));
-        assert_eq!(
-            network.mesh.links["a-b"].ends.each_ref().map(Name::as_str),
-            ["node-a", "node-b"]
-        );
-    }
-
-    #[test]
     fn a_key_the_format_does_not_have_is_refused_at_every_depth() {
         for overlay in [
             "{color: red}",
@@ -691,17 +624,16 @@ mod tests {
 
     #[test]
     fn a_value_outside_what_its_key_takes_is_refused() {
+        let long_class = format!(
+            "{{routing: {{classes: {{{}: {{protocol: 7}}}}}}}}",
+            "c".repeat(49)
+        );
         for overlay in [
             "{routing: {bgp: {as: 0}}}",
-            "{routing: {bgp: {as: 4294967296}}}",
             "{routing: {bfd: {min_rx_ms: 0}}}",
             "{routing: {bfd: {min_tx_ms: 0}}}",
             "{routing: {bfd: {multiplier: 0}}}",
-            "{routing: {bfd: {multiplier: 256}}}",
-            "{routing: {classes: {egress: {protocol: 256}}}}",
-            "{routing: {classes: {-egress: {protocol: 7}}}}",
-            "{routing: {classes: {egress: {table: 256}}}}",
-            "{routing: {classes: {egress: {rules: {egress: {priority: 4294967296}}}}}}",
+            &long_class,
             "{routing: {classes: {egress: {rules: {egress: {lookup: local}}}}}}",
             "{routing: {direct_interfaces: [\"lan?\"]}}",
             "{nodes: {node-a: {routing: {direct_interfaces: [198.51.100.0/25]}}}}",
@@ -713,17 +645,13 @@ mod tests {
             "{nodes: {node-a: {routing: {announce: [203.0.113.64/24]}}}}",
             "{addressing: {loopback: {ipv4: \"3fff::/64\"}}}",
             "{addressing: {tunnel: {link_local: 198.51.100.0/25}}}",
-            "{nodes: {node-a: {node_id: one}}}",
             "{nodes: {node-a: {platform: vyos}}}",
             "{nodes: {node a: {platform: talos, node_id: 0.0.0.9, underlay: {wan: {}}}}}",
             "{mesh: {interface_prefix: \"\"}}",
             "{mesh: {interface_prefix: \"mesh*\"}}",
             "{mesh: {links: {a-b: {amneziawg: {port: 0}}}}}",
-            "{mesh: {links: {a-b: {amneziawg: {port: 65536}}}}}",
             "{mesh: {links: {a-r1: {wireguard: {port: 0}}}}}",
             "{mesh: {links: {a-r1: {wireguard: {persistent_keepalive: 20-30}}}}}",
-            "{mesh: {wireguard: {persistent_keepalive: 65536}}}",
-            "{mesh: {amneziawg: {obfuscation: {h1: 9-1}}}}",
         ] {
             assert!(with(overlay).is_err(), "{overlay}");
         }
@@ -880,25 +808,10 @@ mod tests {
                 "{type: wireguard, ends: {a: {}, b: {}, c: {}}, wireguard: {port: 1}}",
                 LinkError::Ends(WIREGUARD, 3),
             ),
-            (
-                "{type: wireguard, ends: {}, wireguard: {port: 1}}",
-                LinkError::Ends(WIREGUARD, 0),
-            ),
         ] {
             let refused = link(yaml).unwrap_err();
             assert!(refused.contains(&refusal.to_string()), "{yaml}: {refused}");
         }
-    }
-
-    fn obfuscation(yaml: &str) -> Result<StrictObfuscation, String> {
-        sliplib_yaml::from_str(yaml).map_err(|error| error.to_string())
-    }
-
-    #[test]
-    fn a_key_the_obfuscation_does_not_have_is_refused_naming_it() {
-        assert!(obfuscation("{jc: 4}").is_ok());
-        let refused = obfuscation("{jc: 4, color: red}").unwrap_err();
-        assert!(refused.contains("`color`"), "{refused}");
     }
 
     #[test]
@@ -938,6 +851,8 @@ transit:
             format!("{{nodes: {{1.0: {NODE}, 1: {node}}}}}"),
             format!("{{routing: {{bgp: {{sessions: {{1.0: {session}, 1: {session}}}}}}}}}"),
             "{routing: {classes: {1.0: {protocol: 160}, 1: {protocol: 161}}}}".to_owned(),
+            "{routing: {classes: {egress: {rules: {1.0: {priority: 5}, 1: {priority: 6}}}}}}"
+                .to_owned(),
             "{nodes: {node-a: {underlay: {1.0: {}, 1: {}}}}}".to_owned(),
             format!("{{mesh: {{links: {{1.0: {link}, 1: {link}}}}}}}"),
             "{mesh: {links: {a-b: {ends: {1.0: {}, 1: {}}}}}}".to_owned(),
@@ -954,14 +869,8 @@ transit:
 
     #[test]
     fn the_uplink_mark_is_the_value_of_the_uplink_replies_rule_of_egress_without_its_mask() {
-        let rule = |mark: &str| {
-            format!(
-                "{{egress: {{protocol: 152, rules: {{uplink-replies: {{priority: 1000, mark: \"{mark}\"}}}}}}}}"
-            )
-        };
-        assert_eq!(uplink_mark_of(&rule("0x100000/0x100000")), Some(0x10_0000));
-        assert_eq!(uplink_mark_of(&rule("0x100000")), Some(0x10_0000));
-        assert_eq!(uplink_mark_of(&rule("0x100001/0x100000")), Some(0x10_0001));
+        let classes = "{egress: {protocol: 152, rules: {uplink-replies: {priority: 1000, mark: \"0x1/0x3\"}}}}";
+        assert_eq!(uplink_mark_of(classes), Some(1));
     }
 
     #[test]

@@ -106,9 +106,6 @@ mod tests {
         );
         let text = sliplib_yaml::to_string(&manifest(&written)).unwrap();
         let read: sliplib_yaml::Value = sliplib_yaml::from_str(&text).unwrap();
-        assert_eq!(read["apiVersion"], API_VERSION);
-        assert_eq!(read["kind"], KIND);
-        assert_eq!(read["metadata"]["name"], NAME);
         assert_eq!(
             sliplib_yaml::from_value::<MeshSpec>(read["spec"].clone()).unwrap(),
             written

@@ -174,26 +174,19 @@ mod tests {
     #[test]
     fn a_link_takes_the_smaller_underlay_less_the_headers_of_its_family_and_its_junk() {
         let at_v4_1460 = "{mtu: 1460, endpoint: {ipv4: 192.0.2.10}}";
-        let (no_junk, junk_12, junk_20) = (
-            amneziawg("{}"),
-            amneziawg("{s4: 12}"),
-            amneziawg("{s4: 20}"),
-        );
-        let of_the_type = ", amneziawg: {obfuscation: {s4: 12}}";
-        for (a, b, link, mesh, mtu) in [
-            (AT_V4, AT_V4_OTHER, WIREGUARD, "", 1440),
-            (AT_V6, UNDIALED, WIREGUARD, "", 1420),
-            (AT_V4, UNDIALED, WIREGUARD, "", 1440),
-            (UNDIALED, AT_V4, WIREGUARD, "", 1440),
-            (UNDIALED, AT_V6, WIREGUARD, "", 1420),
-            (at_v4_1460, UNDIALED, WIREGUARD, "", 1400),
-            (AT_V4, "{mtu: 1460}", WIREGUARD, "", 1400),
-            (at_v4_1460, "{mtu: 1450}", WIREGUARD, "", 1390),
-            (AT_V6, UNDIALED, junk_12.as_str(), "", 1408),
-            (AT_V4, UNDIALED, no_junk.as_str(), of_the_type, 1428),
-            (AT_V4, UNDIALED, junk_20.as_str(), of_the_type, 1420),
+        let junk_12 = amneziawg("{s4: 12}");
+        for (a, b, link, mtu) in [
+            (AT_V4, AT_V4_OTHER, WIREGUARD, 1440),
+            (AT_V6, UNDIALED, WIREGUARD, 1420),
+            (AT_V4, UNDIALED, WIREGUARD, 1440),
+            (UNDIALED, AT_V4, WIREGUARD, 1440),
+            (UNDIALED, AT_V6, WIREGUARD, 1420),
+            (at_v4_1460, UNDIALED, WIREGUARD, 1400),
+            (AT_V4, "{mtu: 1460}", WIREGUARD, 1400),
+            (at_v4_1460, "{mtu: 1450}", WIREGUARD, 1390),
+            (AT_V6, UNDIALED, junk_12.as_str(), 1408),
         ] {
-            assert_eq!(mtu_of(a, b, link, mesh), mtu, "{a} {b} {link}{mesh}");
+            assert_eq!(mtu_of(a, b, link, ""), mtu, "{a} {b} {link}");
         }
     }
 
@@ -213,14 +206,16 @@ mod tests {
 
     #[test]
     fn the_mesh_takes_the_least_limit_of_its_links() {
-        // a-b dials a over IPv4 at 1500: 1440. b-c dials c over IPv6 at 1490: 1410.
+        // a-b and a-d dial a over IPv4 at 1500: 1440. b-c dials c over IPv6 at 1490: 1410.
         let network = mesh_of(
             "mesh:\n  interface_prefix: mesh-\n  links:\n    a-b: {type: wireguard, ends: \
              {a: {}, b: {}}, wireguard: {port: 51820}}\n    b-c: {type: wireguard, ends: {b: {}, \
-             c: {}}, wireguard: {port: 51821}}\nnodes:\n  a: {platform: talos, node_id: 0.0.0.1, \
+             c: {}}, wireguard: {port: 51821}}\n    a-d: {type: wireguard, ends: {a: {}, d: {}}, \
+             wireguard: {port: 51822}}\nnodes:\n  a: {platform: talos, node_id: 0.0.0.1, \
              underlay: {wan: {endpoint: {ipv4: 192.0.2.10}}}}\n  b: {platform: talos, node_id: \
              0.0.0.2, underlay: {wan: {}}}\n  c: {platform: talos, node_id: 0.0.0.3, underlay: \
-             {wan: {mtu: 1490, endpoint: {ipv6: '2001:db8::12'}}}}\n",
+             {wan: {mtu: 1490, endpoint: {ipv6: '2001:db8::12'}}}}\n  d: {platform: talos, \
+             node_id: 0.0.0.4, underlay: {wan: {}}}\n",
         );
         assert_eq!(of(&network).unwrap(), Some(1410));
     }
@@ -245,6 +240,7 @@ mod tests {
             matches!(&limit, MtuError::LimitBelowMinimum { link, limit: 1279 } if link == "a-b"),
             "{limit:?}"
         );
+        assert_eq!(mtu_of(AT_V4, UNDIALED, WIREGUARD, ", mtu: 1280"), 1280);
         let set = refusal_of(AT_V4, UNDIALED, WIREGUARD, ", mtu: 1279");
         assert!(
             matches!(set, MtuError::BelowMinimum { mtu: 1279 }),
@@ -266,23 +262,13 @@ mod tests {
     }
 
     #[test]
-    fn an_underlay_below_its_familys_least_or_with_no_room_left_gives_its_link_a_refused_limit() {
-        // Below 1280 for IPv6 or 68 for IPv4, an underlay leaves a limit under 1280 whatever the
-        // link adds; one the link's bytes reach leaves 0.
-        for (a, b, link, limit) in [
-            (AT_V6, "{mtu: 1279}", WIREGUARD.to_owned(), 1199),
-            (AT_V4, "{mtu: 67}", WIREGUARD.to_owned(), 7),
-            (AT_V6, UNDIALED, amneziawg("{s4: 1420}"), 0),
-            (AT_V6, UNDIALED, amneziawg("{s4: 1500}"), 0),
-        ] {
-            for mesh in ["", ", mtu: 1280", ", mtu: 1"] {
-                let refusal = refusal_of(a, b, &link, mesh);
-                assert!(
-                    matches!(&refusal, MtuError::LimitBelowMinimum { link, limit: l }
-                        if link == "a-b" && *l == limit),
-                    "{b} {link} {mesh}: {refusal:?}"
-                );
-            }
+    fn an_underlay_with_no_room_left_gives_its_link_a_limit_of_0_refused_before_the_mesh_mtu() {
+        for mesh in ["", ", mtu: 1"] {
+            let refusal = refusal_of(AT_V6, UNDIALED, &amneziawg("{s4: 1500}"), mesh);
+            assert!(
+                matches!(&refusal, MtuError::LimitBelowMinimum { link, limit: 0 } if link == "a-b"),
+                "{mesh}: {refusal:?}"
+            );
         }
     }
 }

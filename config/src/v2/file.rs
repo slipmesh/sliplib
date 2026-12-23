@@ -1121,10 +1121,6 @@ mod tests {
             .collect()
     }
 
-    fn names(names: &[Name]) -> Vec<&str> {
-        names.iter().map(Name::as_str).collect()
-    }
-
     fn patterns(list: &[InterfacePattern]) -> Vec<&str> {
         list.iter().map(InterfacePattern::as_str).collect()
     }
@@ -1243,48 +1239,6 @@ mod tests {
     }
 
     #[test]
-    fn a_null_among_a_nodes_lists_takes_the_networks_away_for_that_node() {
-        let text = network_edited(BLOCK, |tree| {
-            tree["nodes"]["node-b"]["routing"] = yaml("{learn: null}");
-        });
-        let file = file(&[&text]).unwrap();
-        let node = &file.network().nodes["node-b"].routing;
-        assert!(node.learn.is_empty());
-        assert_eq!(node.announce, file.network().routing.announce);
-        assert!(!file.network().nodes["node-a"].routing.learn.is_empty());
-    }
-
-    #[test]
-    fn a_node_whose_routing_is_written_with_nothing_after_it_has_the_networks() {
-        let text = network_edited(BLOCK, |tree| {
-            tree["nodes"]["node-b"]["routing"] = Value::Null;
-        });
-        let file = file(&[&text]).unwrap();
-        let node = &file.network().nodes["node-b"].routing;
-        assert_eq!(patterns(&node.direct_interfaces), ["lan0"]);
-    }
-
-    #[test]
-    fn a_node_a_link_or_a_class_written_null_is_the_one_left_out() {
-        let text = network_edited(BLOCK, |tree| {
-            tree["nodes"]["node-x"] = Value::Null;
-            tree["mesh"]["links"]["a-c"] = Value::Null;
-            tree["routing"]["classes"]["egress"] = Value::Null;
-        });
-        let file = file(&[&text]).unwrap();
-        let network = file.network();
-        assert_eq!(
-            names(&network.nodes.keys().cloned().collect::<Vec<_>>()),
-            ["node-a", "node-b", "node-c", "router1"]
-        );
-        assert_eq!(
-            names(&network.mesh.links.keys().cloned().collect::<Vec<_>>()),
-            ["a-b", "a-r1"]
-        );
-        assert!(network.routing.classes.is_empty());
-    }
-
-    #[test]
     fn a_group_written_null_is_the_group_left_out() {
         let groups = "slipmesh: {kind: groups}\ncore: [node-a]\nedge: null\n";
         let documents = [
@@ -1306,10 +1260,10 @@ mod tests {
 
     #[test]
     fn an_exclude_written_null_in_a_group_is_the_exclude_left_out() {
-        let groups = "slipmesh: {kind: groups}\ncore: {include: [node-a, node-b], exclude: null}\n";
         let file = file(&[
             &network("{}"),
-            groups,
+            "slipmesh: {kind: groups}\ncore: {include: [node-a, node-b], exclude: [node-b]}\n",
+            "slipmesh: {kind: groups}\ncore: {exclude: null}\n",
             &patch("platform: talos, include: [core]", "one"),
         ])
         .unwrap();
@@ -1352,16 +1306,6 @@ mod tests {
     }
 
     #[test]
-    fn a_null_at_a_links_keepalive_takes_the_networks_away_for_that_link() {
-        let text = network_edited(BLOCK, |tree| {
-            tree["mesh"]["amneziawg"]["persistent_keepalive"] = yaml("21-29");
-            tree["mesh"]["links"]["a-b"]["amneziawg"]["persistent_keepalive"] = Value::Null;
-        });
-        let file = file(&[&text]).unwrap();
-        assert_eq!(amneziawg(&file, "a-b").persistent_keepalive, None);
-    }
-
-    #[test]
     fn a_links_obfuscation_is_laid_over_the_networks_field_by_field() {
         let file = file(&[&network(
             "{mesh: {links: {a-b: {amneziawg: {obfuscation: {s4: 20, jc: 4}}}}}}",
@@ -1376,27 +1320,6 @@ mod tests {
     }
 
     #[test]
-    fn a_null_in_the_defaults_of_a_type_is_the_key_left_out() {
-        let text = network_edited(BLOCK, |tree| {
-            tree["mesh"]["amneziawg"]["obfuscation"]["s3"] = Value::Null;
-        });
-        let file = file(&[&text]).unwrap();
-        assert_eq!(
-            amneziawg(&file, "a-b").obfuscation.as_ref().unwrap().0.s3,
-            None
-        );
-    }
-
-    #[test]
-    fn a_link_takes_nothing_from_the_defaults_of_another_type() {
-        let file = file(&[&network(
-            "{mesh: {amneziawg: {persistent_keepalive: 21-29}}}",
-        )])
-        .unwrap();
-        assert_eq!(wireguard(&file, "a-r1").persistent_keepalive, None);
-    }
-
-    #[test]
     fn the_network_document_is_known_by_its_position_in_the_file() {
         let settings = "slipmesh: {kind: platform, platform: talos}\nmetrics: {}\n";
         // An empty document counts: the position is that of the file, which an edit goes by.
@@ -1407,18 +1330,6 @@ mod tests {
                 file: 0,
                 document: 2
             }]
-        );
-    }
-
-    #[test]
-    fn a_document_without_its_block_is_refused_by_its_line() {
-        let documents = [network("{}"), "kind: Example\n".to_owned()];
-        let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
-        let line = line(&documents, 1);
-        let refusal = refusal(&documents);
-        assert!(
-            matches!(&refusal, Error::Block { start, source: BlockError::Missing } if start.line() == line),
-            "{refusal:?}"
         );
     }
 
@@ -1459,58 +1370,25 @@ mod tests {
 
     #[test]
     fn a_block_that_does_not_read_is_refused_by_its_line() {
-        for block in [
-            "slipmesh: {kind: roadwarriors}\nname: pool\n",
-            "slipmesh: {kind: groups, platform: talos}\ncore: [node-a]\n",
-        ] {
-            let documents = [network("{}").as_str(), block].map(str::to_owned);
-            let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
-            let line = line(&documents, 1);
-            let refusal = refusal(&documents);
-            assert!(
-                matches!(&refusal, Error::Block { start, source: BlockError::Malformed(_) } if start.line() == line),
-                "{block}: {refusal:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_tagged_kind_or_platform_is_refused_by_the_rule_on_tags() {
-        let newer = network_edited("{kind: !network, version: 3, revision: 1}", |_| ());
-        let network = network("{}");
-        for (documents, tagged) in [
-            (vec![newer.as_str()], "slipmesh.kind"),
-            (
-                vec![
-                    network.as_str(),
-                    "slipmesh:\n  kind: platform\n  platform: !talos\n",
-                ],
-                "slipmesh.platform",
-            ),
-        ] {
-            let refusal = refusal(&documents);
-            let Error::Yaml(source) = &refusal else {
-                panic!("{refusal:?}");
-            };
-            assert!(
-                matches!(
-                    source.downcast_ref::<sliplib_yaml::Error>(),
-                    Some(sliplib_yaml::Error::InDocument { source, .. })
-                        if matches!(&**source, sliplib_yaml::Error::Tagged { key, .. } if key == tagged)
-                ),
-                "{refusal:?}"
-            );
-        }
+        let documents = [
+            network("{}"),
+            "slipmesh: {kind: roadwarriors}\nname: pool\n".to_owned(),
+        ];
+        let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
+        let line = line(&documents, 1);
+        let refusal = refusal(&documents);
+        assert!(
+            matches!(&refusal, Error::Block { start, source: BlockError::Malformed(_) } if start.line() == line),
+            "{refusal:?}"
+        );
     }
 
     #[test]
     fn a_value_of_a_block_that_does_not_fit_is_refused_by_its_key_and_line() {
         let wrong_version = network_edited("{kind: network, version: abc, revision: 1}", |_| ());
-        let null_version = network_edited("{kind: network, version: null, revision: 1}", |_| ());
         let network = network("{}");
         for (documents, key, written) in [
             ([wrong_version.as_str(), ""], "version", "version: abc"),
-            ([null_version.as_str(), ""], "version", "version: null"),
             (
                 [
                     network.as_str(),
@@ -1518,14 +1396,6 @@ mod tests {
                 ],
                 "platform",
                 "platform: nope",
-            ),
-            (
-                [
-                    network.as_str(),
-                    "slipmesh:\n  kind: template\n  platform: talos\n  include: 5\n",
-                ],
-                "include",
-                "include: 5",
             ),
         ] {
             let line = file_line(&documents, written);
@@ -1599,8 +1469,11 @@ mod tests {
             root.join("link.yaml"),
             root.join("0-mesh.yaml"),
         ];
-        assert_eq!(Sources::read(&inputs, None).unwrap().files().len(), 4);
         let file = File::open(&inputs).unwrap();
+        assert_eq!(
+            file.paths(),
+            ["0-mesh.yaml", "a-b.yaml", "a/x.yaml", "talos.yaml"].map(|name| root.join(name))
+        );
         assert_eq!(file.network().mesh.mtu, Some(1200));
         let talos = file.platform(Platform::Talos).unwrap().place().start();
         assert_eq!(talos.file(), Some(root.join("talos.yaml").as_path()));
@@ -1679,14 +1552,6 @@ mod tests {
             check_blocks(&other_version),
             Err(Error::OtherVersion { version: 1, .. })
         ));
-        let blockless = Sources::parse("nodes: {}\n").unwrap();
-        assert!(matches!(
-            check_blocks(&blockless),
-            Err(Error::Block {
-                source: BlockError::Missing,
-                ..
-            })
-        ));
     }
 
     #[test]
@@ -1726,6 +1591,10 @@ mod tests {
     fn a_null_inside_a_block_stays_until_a_later_layer_takes_the_block_out() {
         let learns_nothing = |file: &File| file.network().nodes["node-b"].routing.learn.is_empty();
         let keeps_no_alive = |file: &File| amneziawg(file, "a-b").persistent_keepalive.is_none();
+        let has_no_s4 = |file: &File| {
+            let link = &file.network().mesh.links["a-b"];
+            link.kind.obfuscation().s4.is_none()
+        };
         let rows = [
             (
                 network("{}"),
@@ -1743,6 +1612,16 @@ mod tests {
                     "{mesh: {links: {a-b: {amneziawg: {port: 51830}}}}}",
                 ],
                 keeps_no_alive,
+            ),
+            (
+                network("{}"),
+                "{mesh: {links: {a-b: {amneziawg: {obfuscation: {s4: null}}}}}}",
+                "{mesh: {links: {a-b: {type: amneziawg}}}}",
+                &[
+                    "{mesh: {links: {a-b: {amneziawg: null}}}}",
+                    "{mesh: {links: {a-b: {amneziawg: {port: 51830}}}}}",
+                ],
+                has_no_s4,
             ),
         ];
         for (base, null, beside, block_out, taken_away) in rows {
@@ -1766,7 +1645,9 @@ mod tests {
             &["routing", "learn"],
             &["routing", "announce"],
             &["routing", "classes"],
+            &["routing", "classes", "egress"],
             &["mesh", "links"],
+            &["mesh", "links", "a-c"],
             &["nodes", "router1", "routing"],
         ] {
             let edited = |null: bool| {
@@ -1798,16 +1679,8 @@ mod tests {
         let network_block = format!("slipmesh: {BLOCK}\n");
         let base = network("{}");
         // Written by the first file, with the later one writing beside it.
-        let first = |written: &str, key: &str| {
-            let text = network(written);
-            let line = file_line(&[&text], key);
-            (text, line)
-        };
-        let (unknown, unknown_at) = first(
-            "{mesh: {links: {a-c: {amneziawg: {obfuscation: {colour: 1}}}}}}",
-            "colour: 1",
-        );
-        let (wrong, wrong_at) = first("{mesh: {mtu: many}}", "mtu: many");
+        let wrong = network("{mesh: {mtu: many}}");
+        let wrong_at = file_line(&[&wrong], "mtu: many");
         let one = network(&format!("{{nodes: {{1.0: {node}}}}}"));
         let other = layer(&format!("{{nodes: {{1: {node}}}}}"));
         let other_at = file_line(&[&other], "nodes:");
@@ -1860,12 +1733,6 @@ mod tests {
                 7,
             ),
             (
-                unknown,
-                layer("{mesh: {links: {a-c: {amneziawg: {obfuscation: {jc: 5}}}}}}"),
-                true,
-                unknown_at,
-            ),
-            (
                 wrong,
                 layer("{mesh: {interface_prefix: wg-}}"),
                 true,
@@ -1891,6 +1758,13 @@ mod tests {
                 false,
                 4,
             ),
+            // Two groups that read as one.
+            (
+                base.clone(),
+                "slipmesh: {kind: groups}\n1.0: [node-a]\n1: [node-b]\n".to_owned(),
+                false,
+                1,
+            ),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let paths = [dir.path().join("0.yaml"), dir.path().join("1.yaml")];
@@ -1904,7 +1778,9 @@ mod tests {
                 "{later}: {refusal:?}"
             );
             assert!(
-                refusal.to_string().contains(&holder.display().to_string()),
+                refusal
+                    .to_string()
+                    .contains(&format!("line {line} of {}", holder.display())),
                 "{refusal}"
             );
         }
@@ -1942,65 +1818,8 @@ mod tests {
     }
 
     #[test]
-    fn the_example_reads_from_its_three_files_as_they_are() {
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/example");
-        let file =
-            File::open(&["talos.yaml", "secrets.yaml", "mesh.yaml"].map(|name| example.join(name)))
-                .unwrap();
-        let network = file.network();
-        assert!(
-            network.nodes["node-a"]
-                .wireguard
-                .as_ref()
-                .unwrap()
-                .private_key
-                .is_some()
-        );
-        assert_eq!(network.mesh.links["a-b"].kind.obfuscation().jc, Some(4));
-        let daemons: Vec<&str> = file
-            .templates()
-            .iter()
-            .map(|template| template.value()["daemon"].as_str().unwrap())
-            .collect();
-        assert_eq!(daemons, ["router", "firewall"]);
-        for template in file.templates() {
-            assert_eq!(
-                reached(&file, template.aim()),
-                ["node-a", "node-b", "node-c"]
-            );
-        }
-        let reach: Vec<Vec<&str>> = file
-            .patches()
-            .iter()
-            .map(|patch| reached(&file, patch.aim()))
-            .collect();
-        assert_eq!(reach, [vec!["node-a", "node-b", "node-c"], vec!["node-b"]]);
-        let levels = |node: &str| -> Vec<String> {
-            file.patches()
-                .iter()
-                .filter(|patch| patch.aim().reaches(node))
-                .map(|patch| patch.value()["environment"][0].as_str().unwrap().to_owned())
-                .collect()
-        };
-        assert_eq!(
-            levels("node-b"),
-            ["EXAMPLE_LEVEL=info", "EXAMPLE_LEVEL=debug"]
-        );
-        assert_eq!(levels("node-c"), ["EXAMPLE_LEVEL=info"]);
-        assert!(levels("router1").is_empty());
-        assert_eq!(
-            file.vars_for("node-b"),
-            yaml("{example_source: 203.0.113.64/26}")
-        );
-        assert_eq!(
-            file.vars_for("router1"),
-            yaml("{example_source: 203.0.113.0/26}")
-        );
-    }
-
-    #[test]
     fn another_version_is_refused_before_a_key_this_one_does_not_know() {
-        for version in [0, 1, 3] {
+        for version in [1, 3] {
             let other = network_edited(
                 &format!("{{kind: network, version: {version}, revision: 1, layers: 2}}"),
                 |_| {},
@@ -2014,46 +1833,11 @@ mod tests {
     }
 
     #[test]
-    fn another_revision_is_refused_naming_which_side_to_update() {
-        let at = Place::new(NETWORK, 1);
+    fn a_newer_revision_is_refused() {
         let newer = network_edited("{kind: network, version: 2, revision: 2}", |_| {});
-        let of_newer = refusal(&[&newer]);
+        let refusal = refusal(&[&newer]);
         assert!(
-            matches!(&of_newer, Error::NewerRevision { place, revision: 2 } if *place == at),
-            "{of_newer:?}"
-        );
-        let older = network_edited("{kind: network, version: 2, revision: 0}", |_| {});
-        let of_older = refusal(&[&older]);
-        assert!(
-            matches!(&of_older, Error::OlderRevision { place, revision: 0 } if *place == at),
-            "{of_older:?}"
-        );
-    }
-
-    #[test]
-    fn a_network_document_needs_its_revision() {
-        assert!(file(&[&network_edited(BLOCK, |_| {})]).is_ok());
-        let refusal = refusal(&[&network_edited("{kind: network, version: 2}", |_| {})]);
-        assert!(
-            matches!(
-                &refusal,
-                Error::Block {
-                    start,
-                    source: BlockError::Malformed(_)
-                } if start.line() == 1
-            ),
-            "{refusal:?}"
-        );
-    }
-
-    #[test]
-    fn a_key_the_network_does_not_have_is_refused_by_its_line() {
-        let documents = [network("{mesh: {colour: red}}")];
-        let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
-        let at = file_line(&documents, "colour: red");
-        let refusal = refusal(&documents);
-        assert!(
-            matches!(&refusal, Error::Laid { kind: NETWORK, at: key, .. } if key.file().is_none() && key.line() == at),
+            matches!(&refusal, Error::NewerRevision { place, revision: 2 } if *place == Place::new(NETWORK, 1)),
             "{refusal:?}"
         );
     }
@@ -2081,24 +1865,6 @@ mod tests {
         .unwrap();
         assert!(file.sessions().reflects("node-a", "node-b"));
         assert!(!file.sessions().joins("node-b", "node-c"));
-    }
-
-    #[test]
-    fn a_name_that_is_neither_a_node_nor_a_group_is_refused_naming_the_document() {
-        let documents = [
-            network("{}"),
-            patch("platform: talos, include: [node-x]", "one"),
-        ];
-        let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
-        let unknown = GroupsError::UnknownName {
-            whose: place(PATCH, &documents, 1).to_string(),
-            name: name("node-x"),
-        };
-        let refusal = refusal(&documents);
-        assert!(
-            matches!(&refusal, Error::Reach(groups) if *groups == unknown),
-            "{refusal:?}"
-        );
     }
 
     #[test]

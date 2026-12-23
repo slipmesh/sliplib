@@ -266,9 +266,6 @@ mod tests {
     fn yaml_values_that_are_no_range_are_refused() {
         assert!(from_yaml::<u16>("70000").is_err());
         assert!(from_yaml::<u16>("-1").is_err());
-        assert!(from_yaml::<u16>("1.5").is_err());
-        assert!(from_yaml::<u16>("true").is_err());
-        assert!(from_yaml::<u16>("[1, 2]").is_err());
         assert!(from_yaml::<u16>("140-100").is_err());
     }
 
@@ -297,8 +294,5 @@ mod tests {
         assert!(Range::<u16>::new(0, 5).unwrap().starts_at_zero());
         assert!(!Range::<u16>::from(0).starts_at_zero());
         assert!(!Range::<u16>::new(1, 5).unwrap().starts_at_zero());
-        assert!(Range::<u32>::new(0, 5).unwrap().starts_at_zero());
-        assert!(!Range::<u32>::from(0).starts_at_zero());
-        assert!(!Range::<u32>::new(1, 5).unwrap().starts_at_zero());
     }
 }

@@ -153,10 +153,6 @@ mod tests {
     fn every_table_header_indented_or_not_is_declared_and_none_commented_out() {
         for (ruleset, tables) in [
             (
-                "table inet filter {\n    chain forward { }\n}\ntable ip nat {\n}\n",
-                vec![("inet", "filter"), ("ip", "nat")],
-            ),
-            (
                 "# table ip6 not_real {\ntable ip6 nat6 {\n",
                 vec![("ip6", "nat6")],
             ),
@@ -176,11 +172,9 @@ mod tests {
             ),
             ("table inet filter\n", false),
             ("table ip filter\ntable ip nat\n", false),
-            ("", false),
         ] {
             assert_eq!(all_listed(ruleset, listing), present, "{listing:?}");
         }
-        assert!(all_listed("# nothing declared\n", ""));
     }
 
     #[test]

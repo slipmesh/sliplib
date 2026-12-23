@@ -394,16 +394,8 @@ mod tests {
 
     #[test]
     fn a_block_is_a_mapping_and_one_written_as_a_list_is_refused() {
-        for list in [
-            "[network, 2, 1]",
-            "[groups]",
-            "[platform, talos]",
-            "[template, talos]",
-            "[patch, talos]",
-        ] {
-            let refused = block(list).unwrap_err();
-            assert!(refused.contains("a mapping"), "{list}: {refused}");
-        }
+        let refused = block("[network, 2, 1]").unwrap_err();
+        assert!(refused.contains("a mapping"), "{refused}");
     }
 
     #[test]

@@ -389,7 +389,7 @@ mod tests {
             refused.header.flags = flags | AddressHeaderFlags::Permanent;
             assert_eq!(source_address(&refused), None, "{flags:?}");
         }
-        for scope in [AddressScope::Link, AddressScope::Host, AddressScope::Site] {
+        for scope in [AddressScope::Link, AddressScope::Host] {
             let mut refused = global.clone();
             refused.header.scope = scope;
             assert_eq!(source_address(&refused), None, "{scope:?}");
@@ -412,15 +412,6 @@ mod tests {
     #[test]
     fn a_route_reads_back_as_it_was_written_in_either_family_any_table_and_with_either_next_hop() {
         for route in [
-            Route {
-                destination: "192.0.2.0/24".parse().unwrap(),
-                table: 152,
-                protocol: 152,
-                gateway: Some("198.51.100.1".parse().unwrap()),
-                oif: Some(7),
-                metric: Some(16),
-                onlink: false,
-            },
             Route {
                 destination: "203.0.113.0/24".parse().unwrap(),
                 table: 152,

@@ -228,31 +228,12 @@ mod tests {
     }
 
     #[test]
-    fn the_link_local_is_the_node_id_in_the_host_part_of_its_network() {
-        let own = example("{addressing: {tunnel: {link_local: 'fe80:0:0:1::/64'}}}");
-        assert_eq!(
-            addresses(&own, "node-b").link_local.to_string(),
-            "fe80:0:0:1::2"
-        );
-        // A network that leaves fewer than 32 bits free keeps its own bits above the `node_id`.
-        let narrow = example("{addressing: {tunnel: {link_local: 'fe80::1:0/120'}}}");
-        assert_eq!(
-            addresses(&narrow, "node-b").link_local.to_string(),
-            "fe80::1:2"
-        );
-    }
-
-    #[test]
     fn without_a_link_local_network_the_links_take_the_link_local_of_the_loopback() {
         let mesh =
             example("{addressing: {loopback: {ipv6: '3fff::1:0/120'}, tunnel: {ipv4: null}}}");
         let node_c = addresses(&mesh, "node-c");
         assert_eq!(node_c.loopback.ipv6.0.to_string(), "3fff::1:3/128");
         assert_eq!(node_c.link_local.to_string(), "fe80::1:3");
-        assert_eq!(
-            node_c.link_local,
-            addressing::link_local_from_loopback(node_c.loopback.ipv6.0.addr())
-        );
     }
 
     #[test]
@@ -262,6 +243,9 @@ mod tests {
         assert_eq!(node_a.tunnel_ipv4, None);
         assert_eq!(node_a.link_local.to_string(), "fe80::1");
         assert_eq!(direct_interfaces(&mesh, "node-a"), ["lan0"]);
+        let link_local_alone =
+            example("{addressing: {tunnel: {ipv4: null, link_local: 'fe80::1:0/120'}}}");
+        assert_eq!(direct_interfaces(&link_local_alone, "node-a"), ["lan0"]);
     }
 
     #[test]

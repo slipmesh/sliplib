@@ -11,7 +11,10 @@ exclude_re = [
     "Visitor.*::expecting",
     # Which of two links of one limit a mesh MTU refusal names: the first, a choice nothing else
     # depends on.
-    "replace < with <= in mesh_mtu",
+    # The column tells `limit < least` from the function's two other `<`.
+    "mesh/src/mtu.rs:\\d+:48: replace < with <= in mesh_mtu",
+    # Read by a test of `slipmesh`, another package than the mutant's.
+    "mesh/src/network.rs:.*replace shown ",
     # The share of lost packets is a whole number of 2^32, and 0.01% of 2^32 is not one: no share
     # sits on the line between the two ways of writing it.
     "replace < with <= in <impl fmt::Display for TrailerLoss>::fmt",

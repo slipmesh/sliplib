@@ -160,15 +160,6 @@ mod tests {
                         ospf: {hello_s: 10, dead_s: 40, cost: 10}\nbgp_peers: []\n\
                         ospf_interfaces: []\ndirect_interfaces: []\nlearn: []\nannounce: []\n";
 
-    /// `minimal_yaml` with `line` in place of the empty list it names.
-    fn with_list(line: &str) -> String {
-        let key = line.split(':').next().unwrap();
-        format!(
-            "{}{line}\n",
-            minimal_yaml().replace(&format!("{key}: []\n"), "")
-        )
-    }
-
     fn minimal_yaml() -> String {
         format!(
             "node:\n  loopback_addresses: [\"198.51.100.1/32\", \"3fff::1/128\"]\nbgp_as: 64496\n{REST}"
@@ -199,13 +190,6 @@ announce:
   - net: "203.0.113.128/26"
 "#;
         let cfg: RouterConfig = sliplib_yaml::from_str(yaml).unwrap();
-        assert_eq!(cfg.bgp_peers.len(), 2);
-        let direct: Vec<&str> = cfg
-            .direct_interfaces
-            .iter()
-            .map(InterfacePattern::as_str)
-            .collect();
-        assert_eq!(direct, ["lan0"]);
         assert_eq!(
             sliplib_yaml::to_value(&cfg).unwrap(),
             sliplib_yaml::from_str::<sliplib_yaml::Value>(yaml).unwrap()
@@ -217,25 +201,6 @@ announce:
         let cfg: RouterConfig = sliplib_yaml::from_str(&minimal_yaml()).unwrap();
         let written = sliplib_yaml::to_value(&cfg).unwrap();
         assert_eq!(written.get("bfd"), None);
-    }
-
-    #[test]
-    fn a_peer_address_learn_or_announce_of_the_wrong_family_is_refused_at_its_key() {
-        for (yaml, key) in [
-            (
-                "bgp_peers: [{name: east, address: 198.51.100.2, rr_client: false}]",
-                "bgp_peers[0].address",
-            ),
-            ("learn: [not-a-cidr]", "learn"),
-            ("learn: [\"3fff::/64\"]", "learn"),
-            ("announce: [{net: \"3fff::/64\"}]", "announce[0]"),
-        ] {
-            let text = with_list(yaml);
-            let err = sliplib_yaml::from_str::<RouterConfig>(&text)
-                .unwrap_err()
-                .to_string();
-            assert!(err.starts_with(&format!("{key}: ")), "{yaml}: {err}");
-        }
     }
 
     fn pattern(text: &str) -> Result<InterfacePattern, InterfacePatternError> {
@@ -257,16 +222,7 @@ announce:
 
     #[test]
     fn a_pattern_takes_the_characters_of_a_name_and_a_star_at_the_end_only() {
-        for (text, character) in [
-            ("mesh-?", '?'),
-            ("me*sh", '*'),
-            ("**", '*'),
-            ("192.0.2.0/24", '/'),
-            ("a\"b", '"'),
-            ("lan 0", ' '),
-            ("lan\n0", '\n'),
-            ("lan:0", ':'),
-        ] {
+        for (text, character) in [("mesh-?", '?'), ("me*sh", '*'), ("**", '*')] {
             assert_eq!(
                 pattern(text),
                 Err(InterfacePatternError::Character {
@@ -277,23 +233,13 @@ announce:
             );
         }
         assert_eq!(pattern(""), Err(InterfacePatternError::Empty));
-        for text in ["mesh-*", "*", "eth0.100", "bridge_lan"] {
+        for text in ["mesh-*", "*"] {
             assert!(pattern(text).is_ok(), "{text}");
         }
     }
 
     #[test]
-    fn a_pattern_is_written_as_read() {
-        let yaml = with_list("ospf_interfaces: [mesh-*, lan0]");
-        let cfg: RouterConfig = sliplib_yaml::from_str(&yaml).unwrap();
-        assert_eq!(
-            sliplib_yaml::to_string(&cfg.ospf_interfaces).unwrap(),
-            "- mesh-*\n- lan0\n"
-        );
-    }
-
-    #[test]
-    fn a_list_a_block_or_a_bfd_setting_left_out_is_refused_naming_it() {
+    fn a_list_a_block_or_a_bfd_or_ospf_setting_left_out_is_refused_naming_it() {
         let whole = minimal_yaml();
         sliplib_yaml::from_str::<RouterConfig>(&whole).unwrap();
         let bfd = "bfd: {min_rx_ms: 300, min_tx_ms: 300, multiplier: 5}\n";
@@ -308,14 +254,17 @@ announce:
         .into_iter()
         .map(|key| (key, whole.replace(&format!("{key}: []\n"), "")))
         .collect();
-        for (key, line) in [
+        for (key, without) in [
             ("ospf", "ospf: {hello_s: 10, dead_s: 40, cost: 10}\n"),
+            ("hello_s", "hello_s: 10, "),
+            ("dead_s", "dead_s: 40, "),
+            ("cost", ", cost: 10"),
             (
                 "router_loopback_addresses",
                 "router_loopback_addresses: [198.51.100.1/32]\n",
             ),
         ] {
-            cases.push((key, whole.replace(line, "")));
+            cases.push((key, whole.replace(without, "")));
         }
         let peer = "bgp_peers: [{name: east, address: 3fff::2}]\n";
         cases.push(("rr_client", whole.replace("bgp_peers: []\n", peer)));

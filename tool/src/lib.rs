@@ -291,7 +291,6 @@ mod tests {
     use super::*;
     use anstyle::{AnsiColor, Style};
     use sliplib_mesh::network::NodeError;
-    use sliplib_mesh::render::node_configs;
     use sliplib_secrets::wireguard::fixture_key;
     use std::cell::RefCell;
 
@@ -343,12 +342,12 @@ mod tests {
 
     #[test]
     fn a_tool_without_ssh_has_its_own_command_and_no_user() {
-        let targets = parsed(&GENERATE, &["generate", "--in", "a.yaml"])
+        let targets = parsed(&GENERATE, &["generate", "--in", "a.yaml", "--check"])
             .unwrap()
             .unwrap();
         assert_eq!(targets.user, None);
+        assert!(targets.check && !targets.diff);
         assert!(parsed(&GENERATE, &["generate", "--in", "a.yaml", "--user", "ops"]).is_err());
-        assert!(parsed(&GENERATE, &["apply", "--in", "a.yaml"]).is_err());
     }
 
     #[test]
@@ -420,7 +419,7 @@ mod tests {
 
         fn plan(
             &self,
-            run: &Run<'_>,
+            _run: &Run<'_>,
             prepared: &String,
             node: &str,
         ) -> anyhow::Result<Planned<String>> {
@@ -430,10 +429,9 @@ mod tests {
             if self.failing == Some(node) {
                 return Err(failure());
             }
-            let configs = node_configs(run.mesh, node)?;
             Ok(Planned {
                 converged: Converged::default(),
-                write: configs.awg.interfaces[0].name.clone(),
+                write: format!("the write of {node}"),
             })
         }
 
@@ -493,8 +491,8 @@ mod tests {
                 "prepare node-b node-c",
                 "plan node-b of node-b node-c",
                 "plan node-c of node-b node-c",
-                "write node-b mesh-node-a of node-b node-c",
-                "write node-c mesh-node-a of node-b node-c",
+                "write node-b the write of node-b of node-b node-c",
+                "write node-c the write of node-c of node-b node-c",
             ]
         );
         assert_eq!(
@@ -540,7 +538,7 @@ mod tests {
             failing: Some("node-c"),
             ..Default::default()
         };
-        let (result, _) = executed(&tool, &taking(&file, &[], false));
+        let result = run(&taking(&file, &[], false), Platform::OpenWRT, &tool);
         let text = failure_text(&result.unwrap_err());
         let cause = std::io::Error::from(std::io::ErrorKind::NotFound).to_string();
         assert!(text.contains("node-c") && text.contains(&cause), "{text}");
@@ -552,16 +550,6 @@ mod tests {
                 .any(|c| c.starts_with("write")),
             "a node was written"
         );
-    }
-
-    #[test]
-    fn a_plan_failure_fails_the_run() {
-        let file = three_nodes();
-        let tool = Recording {
-            failing: Some("node-b"),
-            ..Default::default()
-        };
-        assert!(run(&taking(&file, &[], false), Platform::OpenWRT, &tool).is_err());
     }
 
     #[test]

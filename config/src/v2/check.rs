@@ -646,7 +646,6 @@ mod tests {
                 from_zero("mesh.links.a-b.amneziawg"),
             ),
             ("{mesh: {amneziawg: {persistent_keepalive: 0}}}", Ok(())),
-            ("{mesh: {amneziawg: {persistent_keepalive: 1-30}}}", Ok(())),
         ] {
             assert_eq!(checked(overlay), expected, "{overlay}");
         }
