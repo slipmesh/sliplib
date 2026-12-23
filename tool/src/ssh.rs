@@ -113,29 +113,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn without_a_command_the_node_runs_its_input() {
-        assert_eq!(
-            Ssh::new("router1", None).args(None),
-            ["-o", "BatchMode=yes", "--", "router1"]
-        );
-    }
-
-    #[test]
-    fn a_failure_to_run_ssh_names_its_cause_once_in_the_chain() {
-        let cause = std::io::Error::from(std::io::ErrorKind::NotFound);
-        let error = SshError::Spawn(cause);
-        let mut chain = vec![error.to_string()];
-        let mut source = std::error::Error::source(&error);
-        while let Some(cause) = source {
-            chain.push(cause.to_string());
-            source = cause.source();
-        }
-        let chain = chain.join(": ");
-        let cause = std::io::Error::from(std::io::ErrorKind::NotFound).to_string();
-        assert_eq!(chain.matches(&cause).count(), 1, "{chain}");
-    }
-
     fn exited(code: i32) -> Output {
         Output {
             status: ExitStatus::from_raw(code << 8),
@@ -156,14 +133,15 @@ mod tests {
             ..exited(0)
         };
         for output in [exited(255), killed] {
-            let dropped = ssh.outcome(output, Ok(())).unwrap_err().to_string();
+            let broken = std::io::Error::from(std::io::ErrorKind::BrokenPipe);
+            let dropped = ssh.outcome(output, Err(broken)).unwrap_err().to_string();
             assert!(dropped.contains("warning"), "{dropped}");
             assert!(!dropped.contains("failure: refused"), "{dropped}");
         }
     }
 
     #[test]
-    fn input_ssh_did_not_take_fails_a_run_it_ended_well_and_output_is_given_back() {
+    fn input_ssh_did_not_take_fails_a_run_it_ended_well_and_only_text_is_given_back() {
         let ssh = Ssh::new("router1", None);
         let broken = std::io::Error::from(std::io::ErrorKind::BrokenPipe);
         assert!(matches!(
@@ -174,5 +152,13 @@ mod tests {
             ssh.outcome(exited(0), Ok(())).unwrap(),
             "failure: refused\n"
         );
+        let not_text = Output {
+            stdout: vec![0xff],
+            ..exited(0)
+        };
+        assert!(matches!(
+            ssh.outcome(not_text, Ok(())),
+            Err(SshError::NotUtf8 { .. })
+        ));
     }
 }

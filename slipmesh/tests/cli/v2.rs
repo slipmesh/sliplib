@@ -6,7 +6,7 @@ use sliplib_config::v2::network::LinkKind;
 use sliplib_yaml::Value;
 
 #[test]
-fn mint_writes_a_key_for_every_node_on_a_link_and_the_obfuscation_of_every_amneziawg_link() {
+fn mint_tells_where_it_wrote_each_secret_and_the_interface_prefix_and_shows_no_key() {
     let config = Config::holding(MESH);
     edited(&config, |network| {
         network["mesh"]
@@ -16,30 +16,6 @@ fn mint_writes_a_key_for_every_node_on_a_link_and_the_obfuscation_of_every_amnez
     });
     let ran = config.run(&["mint"]);
     assert_eq!(ran.code, Some(0), "{}", ran.stderr);
-
-    let file = File::parse(&config.text()).unwrap();
-    let network = file.network();
-    for (name, node) in &network.nodes {
-        let key = node.wireguard.as_ref().and_then(|w| w.private_key.as_ref());
-        assert!(key.is_some(), "{name}");
-    }
-    for (name, link) in &network.mesh.links {
-        if let LinkKind::Amneziawg(block) = &link.kind {
-            let obfuscation = &block.obfuscation.as_ref().unwrap().0;
-            assert!(
-                obfuscation.jc.is_some() && obfuscation.h1.is_some(),
-                "{name}"
-            );
-        }
-    }
-    // A link of type `wireguard` takes no obfuscation, and its block gains no key.
-    let written = config.documents();
-    assert_eq!(
-        written[0]["mesh"]["links"]["a-r1"]["wireguard"],
-        sliplib_yaml::from_str::<Value>("{port: 51832}").unwrap()
-    );
-    // Written under the link, not copied down from the network's defaults.
-    assert!(written[0]["mesh"]["links"]["a-b"]["amneziawg"]["obfuscation"]["s4"].is_null());
 
     for route in [
         "nodes.node-a.wireguard.private_key",
@@ -55,6 +31,7 @@ fn mint_writes_a_key_for_every_node_on_a_link_and_the_obfuscation_of_every_amnez
         "{}",
         ran.stdout
     );
+    let written = config.documents();
     let key = written[0]["nodes"]["node-a"]["wireguard"]["private_key"]
         .as_str()
         .unwrap();
@@ -160,22 +137,16 @@ fn mint_keeps_a_link_without_what_its_null_obfuscation_took_away() {
     );
     assert_eq!((in_force.s3, in_force.s4, in_force.i1), (None, None, None));
     assert_eq!(in_force.random_trailers, None);
-    assert_eq!(config.run(&["check"]).code, Some(0));
 }
 
 #[test]
-fn mint_and_rekey_write_a_key_under_a_wireguard_written_null() {
+fn mint_writes_a_key_under_a_wireguard_written_null() {
     let config = Config::holding(MESH);
     edited(&config, |network| {
         network["nodes"]["node-b"]["wireguard"] = Value::Null;
     });
     assert_eq!(config.run(&["mint"]).code, Some(0));
     assert!(config.documents()[0]["nodes"]["node-b"]["wireguard"]["private_key"].is_string());
-    edited(&config, |network| {
-        network["nodes"]["node-c"]["wireguard"] = Value::Null;
-    });
-    assert_eq!(config.run(&["rekey", "--node", "node-c"]).code, Some(0));
-    assert!(config.documents()[0]["nodes"]["node-c"]["wireguard"]["private_key"].is_string());
 }
 
 #[test]

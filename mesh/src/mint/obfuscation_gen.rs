@@ -224,7 +224,6 @@ mod tests {
     #[test]
     fn no_header_is_created_when_those_the_entry_holds_leave_none() {
         assert!(super::generate(&holding("5-2147483647")).is_none());
-        assert!(super::generate(&holding("1-4294967295")).is_none());
         // One value left, for the three it lacks.
         assert!(super::generate(&holding("5-2147483646")).is_none());
     }

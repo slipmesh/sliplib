@@ -259,11 +259,12 @@ async fn an_uplink_has_the_addresses_of_its_family_on_its_own_interface() {
 
 #[tokio::test]
 #[ignore = "needs its own network namespace"]
-async fn a_route_of_either_family_wakes_whoever_follows_the_changes() {
+async fn a_link_or_a_route_of_either_family_wakes_whoever_follows_the_changes() {
     own_network_namespace();
     uplink("up0");
     let mut changes = route::link_route_and_address_changes().unwrap();
     for change in [
+        "link add other0 type dummy",
         "-4 route add 198.51.100.0/24 via 192.0.2.1",
         "-6 route add 3fff:1::/32 via 2001:db8::1",
     ] {
@@ -329,6 +330,8 @@ async fn a_links_addresses_become_exactly_those_given_of_either_family() {
     own_network_namespace();
     ip("link add mesh0 type dummy");
     ip("addr add 198.51.100.9/32 dev mesh0");
+    ip("link add other0 type dummy");
+    ip("addr add 192.0.2.5/24 dev other0");
     let mesh0 = index("mesh0");
     let rt = RtClient::connect().unwrap();
     let shown = || ip("-o addr show dev mesh0");
@@ -348,4 +351,5 @@ async fn a_links_addresses_become_exactly_those_given_of_either_family() {
         held.contains("198.51.100.1/32") && !held.contains("fe80::1"),
         "{held}"
     );
+    assert!(ip("-o addr show dev other0").contains("192.0.2.5/24"));
 }

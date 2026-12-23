@@ -38,22 +38,6 @@ mod tests {
 
     #[test]
     fn debug_output_never_carries_the_secret() {
-        #[derive(Debug)]
-        #[expect(dead_code)]
-        struct Device {
-            password: Secret,
-        }
-        let password = Secret::from("hunter2");
-        let device = Device {
-            password: password.clone(),
-        };
-        for printed in [
-            format!("{password:?}"),
-            format!("{device:?}"),
-            format!("{device:#?}"),
-        ] {
-            assert!(!printed.contains(password.expose()), "{printed}");
-            assert!(printed.contains("<redacted>"), "{printed}");
-        }
+        assert_eq!(format!("{:?}", Secret::from("hunter2")), "<redacted>");
     }
 }

@@ -136,11 +136,13 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_file_replaced_through_a_symlink_replaces_its_target() {
+    fn a_file_replaced_through_a_symlink_replaces_its_target_and_keeps_its_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("target.yaml");
         let link = dir.path().join("slipmesh.yaml");
         std::fs::write(&target, "a: 1\n").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         replace_file(&link, "a: 2\n").unwrap();
         assert!(
@@ -150,6 +152,8 @@ mod tests {
                 .is_symlink()
         );
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "a: 2\n");
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

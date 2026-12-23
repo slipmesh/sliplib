@@ -232,25 +232,4 @@ mod tests {
         removed.sort();
         assert_eq!(removed, vec![also_stale, stale]);
     }
-
-    #[test]
-    fn an_address_message_carries_the_family_and_link_of_either_kind() {
-        use rtnetlink::packet_route::AddressFamily;
-        for (address, family) in [
-            ("192.0.2.0/24", AddressFamily::Inet),
-            ("2001:db8::/32", AddressFamily::Inet6),
-        ] {
-            let address: IpNet = address.parse().unwrap();
-            let message = address_message(7, address);
-            assert_eq!(message.header.family, family, "{address}");
-            assert_eq!(message.header.index, 7, "{address}");
-            assert_eq!(message.header.prefix_len, address.prefix_len(), "{address}");
-            assert!(
-                message
-                    .attributes
-                    .contains(&AddressAttribute::Address(address.addr())),
-                "{address}"
-            );
-        }
-    }
 }

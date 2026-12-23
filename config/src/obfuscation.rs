@@ -620,7 +620,8 @@ mod tests {
                 Err(ObfuscationError::JunkSizesReversed { jmin: 90, jmax: 80 }),
             ),
             // The module sends junk packets only when jc and jmax are both non-zero.
-            (None, Some(40), None, Ok(())),
+            (None, Some(90), Some(80), Ok(())),
+            (Some(4), Some(90), None, Ok(())),
             (Some(4), Some(80), Some(80), Ok(())),
         ] {
             let o = Obfuscation {

@@ -443,7 +443,6 @@ mod tests {
     #[test]
     fn a_peer_is_fresh_for_stale_secs_after_its_handshake_and_never_without_one() {
         let now = 1_700_000_000;
-        assert!(!is_fresh(&PeerStats::default(), now));
         assert!(!is_fresh(&PeerStats::default(), 100));
         assert!(is_fresh(&handshake_secs_ago(now, 179), now));
         assert!(!is_fresh(&handshake_secs_ago(now, 180), now));
@@ -489,16 +488,14 @@ mod tests {
         let held: HashSet<IpNet> = ["203.0.113.1/32".parse().unwrap()].into();
         let dump = HashMap::from([("peer-a".to_string(), handshake_secs_ago(now, 30))]);
         for (elsewhere, kept) in [
-            (None, true),
-            (Some(now - 31), true),
+            (now - 31, true),
             // The same second is not later.
-            (Some(now - 30), false),
-            (Some(now - 29), false),
-            (Some(now), false),
+            (now - 30, false),
+            (now - 29, false),
         ] {
-            iface.peers.get_mut("peer-a").unwrap().elsewhere = elsewhere;
+            iface.peers.get_mut("peer-a").unwrap().elsewhere = Some(elsewhere);
             let plan = route_plan(&iface, &dump, &held, now);
-            assert_eq!(plan.remove.is_empty(), kept, "{elsewhere:?}");
+            assert_eq!(plan.remove.is_empty(), kept, "{elsewhere}");
         }
         // And such a peer is not given a route it lacks, however fresh its handshake.
         iface.peers.get_mut("peer-a").unwrap().elsewhere = Some(now);

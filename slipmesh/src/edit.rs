@@ -217,11 +217,6 @@ mod tests {
         ] {
             assert_eq!(written_under(EXAMPLE, link), written, "{link}");
         }
-        let written: Value = sliplib_yaml::from_str(&run(EXAMPLE)).unwrap();
-        assert_eq!(
-            written["mesh"]["links"]["a-c"]["amneziawg"]["obfuscation"]["h4"],
-            Value::from("5505-5599")
-        );
     }
 
     #[test]

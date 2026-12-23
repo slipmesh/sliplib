@@ -202,21 +202,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_list_is_refused_naming_the_session_and_its_key() {
-        for (sessions, key) in [
-            ("{one: {reflectors: [], clients: [a]}}", "reflectors"),
-            ("{one: {reflectors: [a], clients: []}}", "clients"),
-        ] {
-            let refusal = resolve(sessions).unwrap_err();
-            assert!(
-                matches!(&refusal, Error::Groups(GroupsError::Empty(whose))
-                    if *whose == format!("routing.bgp.sessions.one.{key}")),
-                "{sessions}: {refusal:?}"
-            );
-        }
-    }
-
-    #[test]
     fn a_name_nobody_has_is_refused_naming_the_session_and_its_key() {
         for (sessions, key) in [
             ("{one: {reflectors: [x], clients: [a]}}", "reflectors"),

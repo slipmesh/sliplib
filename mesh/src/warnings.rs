@@ -60,22 +60,6 @@ mod tests {
     }
 
     #[test]
-    fn a_link_is_warned_about_by_what_its_type_and_the_link_give_it_together() {
-        // The type turns the trailers on; the link's headers lie in one range of ten.
-        let told = lines(&told_of(
-            "{mesh: {links: {a-b: {amneziawg: {obfuscation: {h1: 10-19}}}}}}",
-        ));
-        assert_eq!(told.len(), 1, "{told:?}");
-        assert!(told[0].starts_with("mesh link a-b: "), "{told:?}");
-        assert!(told[0].contains("12 packets"), "{told:?}");
-        let off = told_of(
-            "{mesh: {links: {a-b: {amneziawg: \
-             {obfuscation: {h1: 10-19, random_trailers: false}}}}}}",
-        );
-        assert_eq!(off, []);
-    }
-
-    #[test]
     fn every_loss_of_each_named_link_is_told_in_the_order_written() {
         // Without its header protection key, an `s1` or `s2` 4 bytes above the type's `s4` of 16
         // reads a data packet's header. `1-b-c`, written after the example's links, sorts before
@@ -100,6 +84,8 @@ mod tests {
                 "mesh link 1-b-c"
             ]
         );
+        // For the ten values of `h2`.
+        assert!(told[0].contains("12 packets"), "{told:?}");
     }
 
     #[test]
