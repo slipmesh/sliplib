@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and follows [Semantic Versioning](https://semver.org/).
 
+## [0.45.0] - 2026-12-23
+
+### Added ✨
+
+- Mask a node's secrets in an error (#200)
+
+### Build system 🛠️
+
+- Update rust crate thiserror to v2.0.24 (main) (#199)
+
+### Tests ✅
+
+- Keep one test per break and pin what none caught (#198)
+
 ## [0.44.0] - 2026-12-22
 
 ### Breaking changes 💥
