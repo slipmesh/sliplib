@@ -252,7 +252,8 @@ twice once. `--check` writes nothing; `--diff` prints what changes, and with `--
 the user over it. `run` passes its input on standard input, which the node runs itself when there
 is no command, and gives back standard output. A failure carries the exit status and both
 outputs, but for status 255 or a signal, which end ssh itself: its standard output may then be
-data the node sent before it stopped.
+data the node sent before it stopped. `masked(masker, error)` hides the secrets a node
+printed back, in the error and its causes.
 
 A tool implements `Tool`: `prepare` once for the files as a whole, whose result every `plan` and
 `write` is given, `plan` for a node, reading and computing everything its write needs and writing

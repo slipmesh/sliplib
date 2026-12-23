@@ -10,6 +10,7 @@ use anyhow::Context;
 use clap::{Args, FromArgMatches};
 use sliplib_config::v2::{File, Platform};
 use sliplib_mesh::Mesh;
+use sliplib_secrets::mask::Masker;
 use ssh::Ssh;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -241,6 +242,12 @@ fn shown(node: &str, converged: &Converged) -> Vec<String> {
 /// The error and every cause.
 fn failure_text(error: &anyhow::Error) -> String {
     format!("{error:#}")
+}
+
+/// `error` with its every cause, the secrets of `masker` hidden: a node may print back a value it
+/// was sent.
+pub fn masked(masker: &Masker, error: anyhow::Error) -> anyhow::Error {
+    anyhow::anyhow!(masker.mask(&failure_text(&error)))
 }
 
 /// What a command changed on one node, or with `--check` would.
@@ -529,6 +536,14 @@ mod tests {
                 "done node-c"
             ]
         );
+    }
+
+    #[test]
+    fn a_secret_a_node_prints_back_is_masked_in_the_error_and_each_cause_stays() {
+        let key = fixture_key("own");
+        let error = anyhow::anyhow!("refused private_key='{key}'").context("network");
+        let masked = failure_text(&masked(&Masker::new([key.as_str()]), error));
+        assert_eq!(masked, "network: refused private_key='<redacted>'");
     }
 
     #[test]

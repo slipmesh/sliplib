@@ -10,7 +10,7 @@ description = "The command line and the output every slipmesh platform tool shar
 
 [features]
 # What the tests of a platform tool share.
-test-support = ["dep:sliplib-secrets", "dep:tempfile", "sliplib-secrets/test-support"]
+test-support = ["dep:tempfile", "sliplib-secrets/test-support"]
 
 [dependencies]
 anyhow.workspace = true
@@ -20,7 +20,7 @@ clap.workspace = true
 sliplib-config.workspace = true
 sliplib-mesh.workspace = true
 sliplib-runtime = { workspace = true, default-features = false }
-sliplib-secrets = { workspace = true, optional = true }
+sliplib-secrets.workspace = true
 tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
