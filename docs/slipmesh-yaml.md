@@ -1216,7 +1216,7 @@ documentation.
 | `platform` | | The metrics listeners. | No settings. |
 | `template` | | Checked, and given to the node's daemon. A node none reaches gets the generator's reference. | Refused. |
 | `patch` | | Merged, and carried into the node's machine configuration. | Refused. |
-| `vars` | | Laid for each node, and given to its router and firewall daemons. | Refused with `platform: routeros`; not served without it. |
+| `vars` | | Laid for each node, and given to its router and firewall daemons, to each the keys its template reads. | Refused with `platform: routeros`; not served without it. |
 
 On `talos` the generator tells a node these values as annotations under `slipmesh.net/`:
 `interface_prefix.mesh`; `route_proto_id.<name>` and `route_table.<name>` for each route class;
