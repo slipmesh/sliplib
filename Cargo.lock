@@ -1145,7 +1145,7 @@ dependencies = [
  "jsonptr",
  "serde",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -1158,7 +1158,7 @@ dependencies = [
  "pest_derive",
  "regex",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -1239,7 +1239,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tokio",
  "tokio-util",
  "tower",
@@ -1265,7 +1265,7 @@ dependencies = [
  "serde",
  "serde-value",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -1303,7 +1303,7 @@ dependencies = [
  "pin-project",
  "serde",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tokio",
  "tokio-util",
  "tracing",
@@ -2161,7 +2161,7 @@ dependencies = [
  "sliplib-net",
  "sliplib-secrets",
  "sliplib-yaml",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tokio",
  "tracing",
 ]
@@ -2181,7 +2181,7 @@ dependencies = [
  "sliplib-secrets",
  "sliplib-yaml",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2190,7 +2190,7 @@ version = "0.45.0"
 dependencies = [
  "atomic-write-file",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2219,7 +2219,7 @@ dependencies = [
  "sliplib-net",
  "sliplib-secrets",
  "sliplib-yaml",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2230,7 +2230,7 @@ dependencies = [
  "ipnet",
  "nix 0.32.0",
  "rtnetlink",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tokio",
 ]
 
@@ -2246,7 +2246,7 @@ dependencies = [
  "nix 0.32.0",
  "prometheus-client",
  "socket2",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tokio",
  "tokio-graceful-shutdown",
  "tokio-util",
@@ -2279,7 +2279,7 @@ dependencies = [
  "sliplib-runtime",
  "sliplib-secrets",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tracing",
 ]
 
@@ -2291,7 +2291,7 @@ dependencies = [
  "serde",
  "serde_path_to_error",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "yaml_serde",
 ]
 
@@ -2419,11 +2419,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.30"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e72bd5725cd8a3a56d81a92de131c7ee547b4197a9936e3002faa58f2ab4fbf9"
+checksum = "9e8694ddce8283bcba300341399ee0ec1700ca7765170f9b03f85e5ec829a35c"
 dependencies = [
- "thiserror-impl 2.0.30",
+ "thiserror-impl 2.0.32",
 ]
 
 [[package]]
@@ -2439,9 +2439,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.30"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ae202eebd806adbad2b4f062a93543f8994f95f6fb710b3a6a57b4b1a3f6b38"
+checksum = "dfb610aeb9fc84e5366be6490386efb0ea1525a3a194ddb143c6b2bfe6478a79"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2494,7 +2494,7 @@ dependencies = [
  "bytemuck",
  "miette",
  "pin-project-lite",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tokio",
  "tokio-util",
  "tracing",
